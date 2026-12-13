@@ -1,3 +1,5 @@
+use nibc::lexer::tokenize;
+
 fn main() {
-    println!("nibc");
+    println!("{:?}", tokenize(""));
 }
