@@ -27,4 +27,26 @@ impl<'a> Cursor<'a> {
         self.pos += c.len_utf8();
         Some(c)
     }
+
+    pub fn eat_if(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn eat_while(&mut self, condition: impl Fn(char) -> bool) {
+        while let Some(c) = self.peek() {
+            if !condition(c) {
+                break;
+            }
+            self.advance();
+        }
+    }
+
+    pub fn slice_from(&self, start: usize) -> &'a str {
+        &self.src[start..self.pos]
+    }
 }
