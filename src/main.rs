@@ -1,3 +1,4 @@
+use std::io::{self, IsTerminal};
 use std::process::exit;
 use std::{env, fs};
 
@@ -6,6 +7,10 @@ use nibc::lexer::number::parse_int;
 use nibc::lexer::token::TokenKind;
 use nibc::lexer::tokenize;
 use nibc::source::SourceFile;
+
+fn use_color() -> bool {
+    io::stderr().is_terminal() && env::var_os("NO_COLOR").is_none()
+}
 
 fn main() {
     let Some(path) = env::args().nth(1) else {
@@ -25,8 +30,9 @@ fn main() {
     let (tokens, diagnostics) = tokenize(&file.text);
 
     if !diagnostics.is_empty() {
+        let color = use_color();
         for diagnostic in &diagnostics {
-            eprintln!("{}\n", render(&file, diagnostic));
+            eprintln!("{}\n", render(&file, diagnostic, color));
         }
         exit(1);
     }

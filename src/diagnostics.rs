@@ -1,13 +1,42 @@
 use crate::source::SourceFile;
 use crate::span::Span;
 
+const ERROR: &str = "1;91";
+const HELP: &str = "1;96";
+const LINE: &str = if cfg!(windows) { "1;96" } else { "1;94" };
+const MESSAGE: &str = if cfg!(windows) { "1;97" } else { "1" };
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     pub message: String,
     pub span: Span,
+    pub help: Option<String>,
 }
 
-pub fn render(file: &SourceFile, diagnostic: &Diagnostic) -> String {
+impl Diagnostic {
+    pub fn new(message: impl Into<String>, span: Span) -> Self {
+        Diagnostic {
+            message: message.into(),
+            span,
+            help: None,
+        }
+    }
+
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
+        self
+    }
+}
+
+fn paint(text: &str, style: &str, color: bool) -> String {
+    if color {
+        format!("\x1b[{}m{}\x1b[0m", style, text)
+    } else {
+        text.to_string()
+    }
+}
+
+pub fn render(file: &SourceFile, diagnostic: &Diagnostic, color: bool) -> String {
     let (line, col) = file.line_col(diagnostic.span.start);
     let line_text = file.line_text(line);
     let pad = " ".repeat(line.to_string().len());
@@ -24,18 +53,47 @@ pub fn render(file: &SourceFile, diagnostic: &Diagnostic) -> String {
         .map(|c| if c == '\t' { '\t' } else { ' ' })
         .collect();
 
-    format!(
-        "error: {}\n{}--> {}:{}:{}\n{} |\n{} | {}\n{} | {}{}",
-        diagnostic.message,
+    let bar = paint("|", LINE, color);
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{}{}\n",
+        paint("error", ERROR, color),
+        paint(&format!(": {}", diagnostic.message), MESSAGE, color)
+    ));
+    out.push_str(&format!(
+        "{}{} {}:{}:{}\n",
         pad,
+        paint("-->", LINE, color),
         file.name,
         line,
-        col,
+        col
+    ));
+    out.push_str(&format!("{} {}\n", pad, bar));
+    out.push_str(&format!(
+        "{} {} {}\n",
+        paint(&line.to_string(), LINE, color),
+        bar,
+        line_text
+    ));
+    out.push_str(&format!(
+        "{} {} {}{}",
         pad,
-        line,
-        line_text,
-        pad,
+        bar,
         indent,
-        "^".repeat(carets)
-    )
+        paint(&"^".repeat(carets), ERROR, color)
+    ));
+
+    if let Some(help) = &diagnostic.help {
+        out.push_str(&format!("\n{} {}", pad, bar));
+        out.push_str(&format!(
+            "\n{} {} {}{}",
+            pad,
+            paint("=", LINE, color),
+            paint("help", HELP, color),
+            paint(&format!(": {}", help), MESSAGE, color)
+        ));
+    }
+
+    out
 }

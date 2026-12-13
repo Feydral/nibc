@@ -25,13 +25,6 @@ impl<'a> Lexer<'a> {
         self.diagnostics
     }
 
-    fn report(&mut self, message: impl Into<String>, span: Span) {
-        self.diagnostics.push(Diagnostic {
-            message: message.into(),
-            span,
-        });
-    }
-
     fn skip_trivia(&mut self) {
         loop {
             match self.cursor.peek() {
@@ -162,7 +155,12 @@ impl<'a> Lexer<'a> {
                     start,
                     end: self.cursor.pos(),
                 };
-                self.report(format!("unknown character '{}'", c), span);
+                let mut diagnostic = Diagnostic::new(format!("unknown character '{}'", c), span);
+                if c == '/' {
+                    diagnostic = diagnostic
+                        .with_help("there is no division operator; comments start with '//'");
+                }
+                self.diagnostics.push(diagnostic);
                 TokenKind::Error
             }
         }
@@ -180,11 +178,25 @@ impl<'a> Lexer<'a> {
             start,
             end: self.cursor.pos(),
         };
-        match parse_int(self.cursor.slice_from(start)) {
+        let text = self.cursor.slice_from(start);
+        match parse_int(text) {
             Ok(_) => {}
-            Err(IntError::NoDigits) => self.report("integer literal has no digits", span),
+            Err(IntError::NoDigits) => {
+                let mut diagnostic = Diagnostic::new("integer literal has no digits", span);
+                if text.starts_with("0b") {
+                    diagnostic = diagnostic
+                        .with_help("add at least one binary digit after '0b', for example 0b1010");
+                } else if text.starts_with("0x") {
+                    diagnostic = diagnostic
+                        .with_help("add at least one hex digit after '0x', for example 0xFF");
+                }
+                self.diagnostics.push(diagnostic);
+            }
             Err(IntError::Overflow) => {
-                self.report("integer literal is too large (maximum is 65535)", span)
+                self.diagnostics.push(
+                    Diagnostic::new("integer literal is too large", span)
+                        .with_help("the largest supported value is 65535 (0xFFFF)"),
+                );
             }
         }
         TokenKind::Int
