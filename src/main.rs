@@ -40,19 +40,9 @@ fn main() {
     for token in tokens {
         let text = &file.text[token.span.start..token.span.end];
         if token.kind == TokenKind::Int {
-            println!(
-                "{:?} {}..{} {:?} = {:?}",
-                token.kind,
-                token.span.start,
-                token.span.end,
-                text,
-                parse_int(text)
-            );
+            println!("{:?} {:?} = {:?}", token.kind, text, parse_int(text));
         } else {
-            println!(
-                "{:?} {}..{} {:?}",
-                token.kind, token.span.start, token.span.end, text
-            );
+            println!("{:?} {:?}", token.kind, text);
         }
     }
 }

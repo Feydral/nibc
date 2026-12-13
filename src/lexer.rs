@@ -1,4 +1,5 @@
 pub mod cursor;
+pub mod keyword;
 pub mod number;
 pub mod token;
 
@@ -73,7 +74,7 @@ impl<'a> Lexer<'a> {
             '*' => TokenKind::Star,
             ':' => {
                 if self.cursor.eat_if(':') {
-                    TokenKind::ColonColon
+                    TokenKind::PathSep
                 } else {
                     TokenKind::Colon
                 }
