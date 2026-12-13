@@ -1,0 +1,5 @@
+main {
+    uint8 a = 255;
+    uint8 b = 0xFF;
+    uint8 c = 0b1010_1010;
+}

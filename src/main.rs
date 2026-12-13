@@ -1,26 +1,51 @@
+use std::process::exit;
+use std::{env, fs};
+
+use nibc::diagnostics::render;
+use nibc::lexer::number::parse_int;
+use nibc::lexer::token::TokenKind;
 use nibc::lexer::tokenize;
+use nibc::source::SourceFile;
 
 fn main() {
-    let inputs = [
-        "{ } ( ) [ ] ; , . ~ ^ ' # *",
-        ": ::",
-        "a->b x-- a - -b",
-        "- -- -> -= + ++ += = == ! != < <= << > >= >> & && | || *",
-        "a<<b<c<=d",
-        "byte bytes uint8 uint16 _x foo_1 loop main self",
-        "255 0b0000_0011 0xFF 1_000 0b 0x",
-        "uint8 x = 0xFF + 1; // done",
-        "'found / @",
-    ];
-    for input in inputs {
-        println!("{:?}", input);
-        for token in tokenize(input) {
+    let Some(path) = env::args().nth(1) else {
+        eprintln!("usage: nibc <file>");
+        exit(1);
+    };
+
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("error: cannot read '{}': {}", path, err);
+            exit(1);
+        }
+    };
+
+    let file = SourceFile::new(path, text);
+    let (tokens, diagnostics) = tokenize(&file.text);
+
+    if !diagnostics.is_empty() {
+        for diagnostic in &diagnostics {
+            eprintln!("{}\n", render(&file, diagnostic));
+        }
+        exit(1);
+    }
+
+    for token in tokens {
+        let text = &file.text[token.span.start..token.span.end];
+        if token.kind == TokenKind::Int {
             println!(
-                "  {:?} {}..{} {:?}",
+                "{:?} {}..{} {:?} = {:?}",
                 token.kind,
                 token.span.start,
                 token.span.end,
-                &input[token.span.start..token.span.end]
+                text,
+                parse_int(text)
+            );
+        } else {
+            println!(
+                "{:?} {}..{} {:?}",
+                token.kind, token.span.start, token.span.end, text
             );
         }
     }

@@ -1,19 +1,35 @@
 pub mod cursor;
+pub mod number;
 pub mod token;
 
+use crate::diagnostics::Diagnostic;
 use crate::span::Span;
 use cursor::Cursor;
+use number::{IntError, parse_int};
 use token::{Token, TokenKind};
 
 pub struct Lexer<'a> {
     cursor: Cursor<'a>,
+    diagnostics: Vec<Diagnostic>,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(src: &'a str) -> Self {
         Lexer {
             cursor: Cursor::new(src),
+            diagnostics: Vec::new(),
         }
+    }
+
+    pub fn into_diagnostics(self) -> Vec<Diagnostic> {
+        self.diagnostics
+    }
+
+    fn report(&mut self, message: impl Into<String>, span: Span) {
+        self.diagnostics.push(Diagnostic {
+            message: message.into(),
+            span,
+        });
     }
 
     fn skip_trivia(&mut self) {
@@ -140,12 +156,19 @@ impl<'a> Lexer<'a> {
                     .eat_while(|c| c.is_ascii_alphanumeric() || c == '_');
                 TokenKind::keyword(self.cursor.slice_from(start)).unwrap_or(TokenKind::Ident)
             }
-            c if c.is_ascii_digit() => self.number(c),
-            _ => TokenKind::Error,
+            c if c.is_ascii_digit() => self.number(c, start),
+            _ => {
+                let span = Span {
+                    start,
+                    end: self.cursor.pos(),
+                };
+                self.report(format!("unknown character '{}'", c), span);
+                TokenKind::Error
+            }
         }
     }
 
-    fn number(&mut self, first: char) -> TokenKind {
+    fn number(&mut self, first: char, start: usize) -> TokenKind {
         if first == '0' && self.cursor.eat_if('b') {
             self.cursor.eat_while(|c| c == '0' || c == '1' || c == '_');
         } else if first == '0' && self.cursor.eat_if('x') {
@@ -153,11 +176,22 @@ impl<'a> Lexer<'a> {
         } else {
             self.cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
         }
+        let span = Span {
+            start,
+            end: self.cursor.pos(),
+        };
+        match parse_int(self.cursor.slice_from(start)) {
+            Ok(_) => {}
+            Err(IntError::NoDigits) => self.report("integer literal has no digits", span),
+            Err(IntError::Overflow) => {
+                self.report("integer literal is too large (maximum is 65535)", span)
+            }
+        }
         TokenKind::Int
     }
 }
 
-pub fn tokenize(src: &str) -> Vec<Token> {
+pub fn tokenize(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
     let mut lexer = Lexer::new(src);
     let mut tokens = Vec::new();
     loop {
@@ -168,5 +202,5 @@ pub fn tokenize(src: &str) -> Vec<Token> {
             break;
         }
     }
-    tokens
+    (tokens, lexer.into_diagnostics())
 }
