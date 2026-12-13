@@ -16,11 +16,41 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn skip_trivia(&mut self) {
+        loop {
+            match self.cursor.peek() {
+                Some(c) if c.is_whitespace() => {
+                    self.cursor.advance();
+                }
+                Some('/') if self.cursor.peek_next() == Some('/') => {
+                    while let Some(c) = self.cursor.peek() {
+                        if c == '\n' {
+                            break;
+                        }
+                        self.cursor.advance();
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
     pub fn next_token(&mut self) -> Token {
+        self.skip_trivia();
         let start = self.cursor.pos();
+        let kind = match self.cursor.advance() {
+            None => TokenKind::Eof,
+            Some('{') => TokenKind::LBrace,
+            Some('}') => TokenKind::RBrace,
+            Some(';') => TokenKind::Semi,
+            Some(_) => TokenKind::Error,
+        };
         Token {
-            kind: TokenKind::Eof,
-            span: Span { start, end: start },
+            kind,
+            span: Span {
+                start,
+                end: self.cursor.pos(),
+            },
         }
     }
 }

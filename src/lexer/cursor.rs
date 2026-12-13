@@ -16,6 +16,12 @@ impl<'a> Cursor<'a> {
         self.src[self.pos..].chars().next()
     }
 
+    pub fn peek_next(&self) -> Option<char> {
+        let mut chars = self.src[self.pos..].chars();
+        chars.next();
+        chars.next()
+    }
+
     pub fn advance(&mut self) -> Option<char> {
         let c = self.peek()?;
         self.pos += c.len_utf8();
