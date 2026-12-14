@@ -2,14 +2,21 @@ use std::io::{self, IsTerminal};
 use std::process::exit;
 use std::{env, fs};
 
-use nibc::diagnostics::render;
-use nibc::lexer::number::parse_int;
-use nibc::lexer::token::TokenKind;
+use nibc::diagnostics::{Diagnostic, render};
 use nibc::lexer::tokenize;
+use nibc::parser::Parser;
 use nibc::source::SourceFile;
 
 fn use_color() -> bool {
     io::stderr().is_terminal() && env::var_os("NO_COLOR").is_none()
+}
+
+fn report(file: &SourceFile, diagnostics: &[Diagnostic]) -> ! {
+    let color = use_color();
+    for diagnostic in diagnostics {
+        eprintln!("{}\n", render(file, diagnostic, color));
+    }
+    exit(1);
 }
 
 fn main() {
@@ -28,21 +35,13 @@ fn main() {
 
     let file = SourceFile::new(path, text);
     let (tokens, diagnostics) = tokenize(&file.text);
-
     if !diagnostics.is_empty() {
-        let color = use_color();
-        for diagnostic in &diagnostics {
-            eprintln!("{}\n", render(&file, diagnostic, color));
-        }
-        exit(1);
+        report(&file, &diagnostics);
     }
 
-    for token in tokens {
-        let text = &file.text[token.span.start..token.span.end];
-        if token.kind == TokenKind::Int {
-            println!("{:?} {:?} = {:?}", token.kind, text, parse_int(text));
-        } else {
-            println!("{:?} {:?}", token.kind, text);
-        }
+    let mut parser = Parser::new(&file.text, tokens);
+    match parser.parse_program() {
+        Ok(program) => println!("{:#?}", program),
+        Err(diagnostic) => report(&file, &[diagnostic]),
     }
 }
