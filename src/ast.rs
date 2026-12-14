@@ -15,6 +15,8 @@ pub struct Block {
 pub enum Stmt {
     VarDecl(VarDecl),
     Assign(Assign),
+    If(IfStmt),
+    While(WhileStmt),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,10 +33,33 @@ pub struct Assign {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IfStmt {
+    pub condition: Expr,
+    pub then_block: Block,
+    pub else_branch: Option<ElseBranch>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ElseBranch {
+    Block(Block),
+    If(Box<IfStmt>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WhileStmt {
+    pub condition: Expr,
+    pub body: Block,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
     Add,
     Sub,
+    Eq,
+    Ne,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,0 +1,12 @@
+main {
+    uint8 i = 0;
+    while (i != 10) {
+        if (i == 3) {
+            i = i + 2;
+        } else if (i == 5) {
+            i = i + 1;
+        } else {
+            i = i + 1;
+        }
+    }
+}

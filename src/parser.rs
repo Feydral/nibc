@@ -1,4 +1,6 @@
-use crate::ast::{Assign, BinaryOp, Block, Expr, Program, Stmt, VarDecl};
+use crate::ast::{
+    Assign, BinaryOp, Block, ElseBranch, Expr, IfStmt, Program, Stmt, VarDecl, WhileStmt,
+};
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
 use crate::lexer::number::parse_int;
@@ -65,7 +67,9 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_block(&mut self) -> Result<Block, Diagnostic> {
-        let open = self.expect(TokenKind::LBrace, "'{'")?;
+        let open = self
+            .expect(TokenKind::LBrace, "'{'")
+            .map_err(|d| d.with_help("a block in curly braces is required here"))?;
         let mut statements = Vec::new();
         loop {
             match self.peek().kind {
@@ -87,6 +91,8 @@ impl<'a> Parser<'a> {
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {
             TokenKind::Keyword(Keyword::Uint8) => Ok(Stmt::VarDecl(self.parse_var_decl()?)),
+            TokenKind::Keyword(Keyword::If) => Ok(Stmt::If(self.parse_if()?)),
+            TokenKind::Keyword(Keyword::While) => Ok(Stmt::While(self.parse_while()?)),
             TokenKind::Ident => Ok(Stmt::Assign(self.parse_assign()?)),
             _ => Err(self.unexpected("a statement")),
         }
@@ -123,7 +129,82 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_condition(&mut self, keyword: &str) -> Result<Expr, Diagnostic> {
+        self.expect(TokenKind::LParen, "'('").map_err(|d| {
+            d.with_help(format!(
+                "the condition after '{}' must be in parentheses",
+                keyword
+            ))
+        })?;
+        let condition = self.parse_expr()?;
+        self.expect(TokenKind::RParen, "')'")?;
+        Ok(condition)
+    }
+
+    fn parse_if(&mut self) -> Result<IfStmt, Diagnostic> {
+        let start = self.advance();
+        let condition = self.parse_condition("if")?;
+        let then_block = self.parse_block()?;
+        let mut end = then_block.span.end;
+
+        let else_branch = if self.peek().kind == TokenKind::Keyword(Keyword::Else) {
+            self.advance();
+            if self.peek().kind == TokenKind::Keyword(Keyword::If) {
+                let nested = self.parse_if()?;
+                end = nested.span.end;
+                Some(ElseBranch::If(Box::new(nested)))
+            } else {
+                let block = self.parse_block()?;
+                end = block.span.end;
+                Some(ElseBranch::Block(block))
+            }
+        } else {
+            None
+        };
+
+        Ok(IfStmt {
+            condition,
+            then_block,
+            else_branch,
+            span: Span {
+                start: start.span.start,
+                end,
+            },
+        })
+    }
+
+    fn parse_while(&mut self) -> Result<WhileStmt, Diagnostic> {
+        let start = self.advance();
+        let condition = self.parse_condition("while")?;
+        let body = self.parse_block()?;
+        let end = body.span.end;
+        Ok(WhileStmt {
+            condition,
+            body,
+            span: Span {
+                start: start.span.start,
+                end,
+            },
+        })
+    }
+
     fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
+        let lhs = self.parse_additive()?;
+        let op = match self.peek().kind {
+            TokenKind::EqEq => BinaryOp::Eq,
+            TokenKind::BangEq => BinaryOp::Ne,
+            _ => return Ok(lhs),
+        };
+        self.advance();
+        let rhs = self.parse_additive()?;
+        Ok(Expr::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        })
+    }
+
+    fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
         let mut lhs = self.parse_primary()?;
         loop {
             let op = match self.peek().kind {
