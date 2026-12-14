@@ -72,7 +72,7 @@ impl TokenKind {
             "main" => TokenKind::Keyword(Keyword::Main),
             "as" => TokenKind::Keyword(Keyword::As),
             "sizeof" => TokenKind::Keyword(Keyword::Sizeof),
-            "self" => TokenKind::Keyword(Keyword::This),
+            "this" => TokenKind::Keyword(Keyword::This),
             "true" => TokenKind::Keyword(Keyword::True),
             "false" => TokenKind::Keyword(Keyword::False),
             _ => return None,
