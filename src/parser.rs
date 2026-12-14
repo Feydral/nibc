@@ -1,4 +1,4 @@
-use crate::ast::{Block, Program, Stmt, VarDecl};
+use crate::ast::{Assign, BinaryOp, Block, Expr, Program, Stmt, VarDecl};
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
 use crate::lexer::number::parse_int;
@@ -87,6 +87,7 @@ impl<'a> Parser<'a> {
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {
             TokenKind::Keyword(Keyword::Uint8) => Ok(Stmt::VarDecl(self.parse_var_decl()?)),
+            TokenKind::Ident => Ok(Stmt::Assign(self.parse_assign()?)),
             _ => Err(self.unexpected("a statement")),
         }
     }
@@ -95,17 +96,78 @@ impl<'a> Parser<'a> {
         let start = self.advance();
         let name = self.expect(TokenKind::Ident, "a variable name")?;
         self.expect(TokenKind::Eq, "'='")?;
-        let int = self.expect(TokenKind::Int, "an integer literal")?;
-        let value = parse_int(self.text(int))
-            .map_err(|_| Diagnostic::new("invalid integer literal", int.span))?;
+        let init = self.parse_expr()?;
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(VarDecl {
             name: self.text(name).to_string(),
-            value,
+            init,
             span: Span {
                 start: start.span.start,
                 end: semi.span.end,
             },
         })
+    }
+
+    fn parse_assign(&mut self) -> Result<Assign, Diagnostic> {
+        let name = self.advance();
+        self.expect(TokenKind::Eq, "'='")?;
+        let value = self.parse_expr()?;
+        let semi = self.expect(TokenKind::Semi, "';'")?;
+        Ok(Assign {
+            name: self.text(name).to_string(),
+            value,
+            span: Span {
+                start: name.span.start,
+                end: semi.span.end,
+            },
+        })
+    }
+
+    fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
+        let mut lhs = self.parse_primary()?;
+        loop {
+            let op = match self.peek().kind {
+                TokenKind::Plus => BinaryOp::Add,
+                TokenKind::Minus => BinaryOp::Sub,
+                _ => break,
+            };
+            self.advance();
+            let rhs = self.parse_primary()?;
+            lhs = Expr::Binary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_primary(&mut self) -> Result<Expr, Diagnostic> {
+        let token = self.peek();
+        match token.kind {
+            TokenKind::Int => {
+                self.advance();
+                let value = parse_int(self.text(token))
+                    .map_err(|_| Diagnostic::new("invalid integer literal", token.span))?;
+                Ok(Expr::Int {
+                    value,
+                    span: token.span,
+                })
+            }
+            TokenKind::Ident => {
+                self.advance();
+                Ok(Expr::Var {
+                    name: self.text(token).to_string(),
+                    span: token.span,
+                })
+            }
+            TokenKind::LParen => {
+                self.advance();
+                let inner = self.parse_expr()?;
+                self.expect(TokenKind::RParen, "')'")?;
+                Ok(inner)
+            }
+            _ => Err(self.unexpected("an expression")),
+        }
     }
 }
