@@ -68,7 +68,13 @@ impl<'a> Lexer<'a> {
             ',' => TokenKind::Comma,
             '.' => TokenKind::Dot,
             '~' => TokenKind::Tilde,
-            '^' => TokenKind::Caret,
+            '^' => {
+                if self.cursor.eat_if('=') {
+                    TokenKind::CaretEq
+                } else {
+                    TokenKind::Caret
+                }
+            }
             '\'' => TokenKind::Tick,
             '#' => TokenKind::Hash,
             '*' => TokenKind::Star,
@@ -117,7 +123,11 @@ impl<'a> Lexer<'a> {
                 if self.cursor.eat_if('=') {
                     TokenKind::LtEq
                 } else if self.cursor.eat_if('<') {
-                    TokenKind::Shl
+                    if self.cursor.eat_if('=') {
+                        TokenKind::ShlEq
+                    } else {
+                        TokenKind::Shl
+                    }
                 } else {
                     TokenKind::Lt
                 }
@@ -126,7 +136,11 @@ impl<'a> Lexer<'a> {
                 if self.cursor.eat_if('=') {
                     TokenKind::GtEq
                 } else if self.cursor.eat_if('>') {
-                    TokenKind::Shr
+                    if self.cursor.eat_if('=') {
+                        TokenKind::ShrEq
+                    } else {
+                        TokenKind::Shr
+                    }
                 } else {
                     TokenKind::Gt
                 }
@@ -134,6 +148,8 @@ impl<'a> Lexer<'a> {
             '&' => {
                 if self.cursor.eat_if('&') {
                     TokenKind::AmpAmp
+                } else if self.cursor.eat_if('=') {
+                    TokenKind::AmpEq
                 } else {
                     TokenKind::Amp
                 }
@@ -141,6 +157,8 @@ impl<'a> Lexer<'a> {
             '|' => {
                 if self.cursor.eat_if('|') {
                     TokenKind::PipePipe
+                } else if self.cursor.eat_if('=') {
+                    TokenKind::PipeEq
                 } else {
                     TokenKind::Pipe
                 }

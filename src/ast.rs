@@ -45,6 +45,11 @@ pub enum AssignOp {
     Set,
     Add,
     Sub,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

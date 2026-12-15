@@ -125,30 +125,23 @@ impl<'a> Parser<'a> {
     fn parse_assign(&mut self) -> Result<Assign, Diagnostic> {
         let name = self.advance();
         let op_token = self.peek();
-        let (op, value) = match op_token.kind {
-            TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq => {
-                self.advance();
-                let op = match op_token.kind {
-                    TokenKind::PlusEq => AssignOp::Add,
-                    TokenKind::MinusEq => AssignOp::Sub,
-                    _ => AssignOp::Set,
-                };
-                (op, self.parse_expr()?)
-            }
-            TokenKind::PlusPlus | TokenKind::MinusMinus => {
-                self.advance();
-                let op = if op_token.kind == TokenKind::PlusPlus {
-                    AssignOp::Add
-                } else {
-                    AssignOp::Sub
-                };
-                let one = Expr::Int {
-                    value: 1,
-                    span: op_token.span,
-                };
-                (op, one)
-            }
-            _ => return Err(self.unexpected("'=', '+=', '-=', '++' or '--'")),
+        let (op, value) = if let Some(op) = assign_op(op_token.kind) {
+            self.advance();
+            (op, self.parse_expr()?)
+        } else if matches!(op_token.kind, TokenKind::PlusPlus | TokenKind::MinusMinus) {
+            self.advance();
+            let op = if op_token.kind == TokenKind::PlusPlus {
+                AssignOp::Add
+            } else {
+                AssignOp::Sub
+            };
+            let one = Expr::Int {
+                value: 1,
+                span: op_token.span,
+            };
+            (op, one)
+        } else {
+            return Err(self.unexpected("an assignment operator, '++' or '--'"));
         };
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(Assign {
@@ -435,4 +428,19 @@ impl<'a> Parser<'a> {
             _ => Err(self.unexpected("an expression")),
         }
     }
+}
+
+fn assign_op(kind: TokenKind) -> Option<AssignOp> {
+    let op = match kind {
+        TokenKind::Eq => AssignOp::Set,
+        TokenKind::PlusEq => AssignOp::Add,
+        TokenKind::MinusEq => AssignOp::Sub,
+        TokenKind::AmpEq => AssignOp::BitAnd,
+        TokenKind::PipeEq => AssignOp::BitOr,
+        TokenKind::CaretEq => AssignOp::BitXor,
+        TokenKind::ShlEq => AssignOp::Shl,
+        TokenKind::ShrEq => AssignOp::Shr,
+        _ => return None,
+    };
+    Some(op)
 }
