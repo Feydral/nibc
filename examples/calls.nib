@@ -1,0 +1,40 @@
+uint8 max(uint8 a, uint8 b) {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+void log(uint8 value) {
+    return;
+}
+
+uint8 twice(uint8 value) {
+    return value + value;
+}
+
+uint8 factorial(uint8 n) {
+    if (n <= 1) {
+        return 1;
+    }
+    return n + factorial(n - 1);
+}
+
+main {
+    uint8 a = 3;
+    uint8 b = max(a, twice(a + 1));
+    log(b);
+    log(max(1, 2));
+    a = later(max(b, 4)) + 1;
+    if (max(a, b) == b && !max(0, 0)) {
+        log(a);
+    }
+    while (twice(a) < 100) {
+        a += max(1, 2);
+    }
+    (log(a));
+}
+
+uint8 later(uint8 value) {
+    return value;
+}

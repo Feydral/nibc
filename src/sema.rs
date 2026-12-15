@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     Assign, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt, Type, VarDecl,
@@ -6,8 +6,14 @@ use crate::ast::{
 use crate::diagnostics::Diagnostic;
 use crate::span::Span;
 
+struct Signature {
+    param_count: usize,
+    return_type: Type,
+}
+
 struct Checker {
     scopes: Vec<HashSet<String>>,
+    signatures: HashMap<String, Signature>,
     return_type: Type,
     diagnostics: Vec<Diagnostic>,
 }
@@ -15,12 +21,12 @@ struct Checker {
 pub fn check(program: &Program) -> Vec<Diagnostic> {
     let mut checker = Checker {
         scopes: Vec::new(),
+        signatures: HashMap::new(),
         return_type: Type::Void,
         diagnostics: Vec::new(),
     };
-    let mut names = HashSet::new();
     for function in &program.functions {
-        if !names.insert(function.name.as_str()) {
+        if checker.signatures.contains_key(&function.name) {
             checker.diagnostics.push(
                 Diagnostic::new(
                     format!("function '{}' is already defined", function.name),
@@ -28,7 +34,17 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
                 )
                 .with_help("use a different name"),
             );
+            continue;
         }
+        checker.signatures.insert(
+            function.name.clone(),
+            Signature {
+                param_count: function.params.len(),
+                return_type: function.return_type,
+            },
+        );
+    }
+    for function in &program.functions {
         checker.function(function);
     }
     checker.return_type = Type::Void;
@@ -84,6 +100,20 @@ impl Checker {
             Stmt::Loop(loop_stmt) => self.block(&loop_stmt.body),
             Stmt::Block(block) => self.block(block),
             Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Expr(Expr::Call {
+                name,
+                name_span,
+                args,
+                span,
+            }) => self.call(name, *name_span, args, *span, false),
+            Stmt::Expr(expr) => {
+                self.expr(expr);
+                self.diagnostics.push(
+                    Diagnostic::new("expression has no effect", expr.span()).with_help(
+                        "only function calls can be used as statements; did you mean an assignment like 'i += 1;'?",
+                    ),
+                );
+            }
             Stmt::Return(ret) => {
                 if let Some(value) = &ret.value {
                     self.expr(value);
@@ -145,6 +175,53 @@ impl Checker {
                 self.expr(lhs);
                 self.expr(rhs);
             }
+            Expr::Call {
+                name,
+                name_span,
+                args,
+                span,
+            } => self.call(name, *name_span, args, *span, true),
+        }
+    }
+
+    fn call(&mut self, name: &str, name_span: Span, args: &[Expr], span: Span, as_value: bool) {
+        for arg in args {
+            self.expr(arg);
+        }
+        let Some(signature) = self.signatures.get(name) else {
+            self.diagnostics.push(Diagnostic::new(
+                format!("call to undefined function '{}'", name),
+                name_span,
+            ));
+            return;
+        };
+        let param_count = signature.param_count;
+        let return_type = signature.return_type;
+        if args.len() != param_count {
+            self.diagnostics.push(Diagnostic::new(
+                format!(
+                    "function '{}' takes {} {}, but {} {} given",
+                    name,
+                    param_count,
+                    if param_count == 1 {
+                        "argument"
+                    } else {
+                        "arguments"
+                    },
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" },
+                ),
+                span,
+            ));
+        }
+        if as_value && return_type == Type::Void {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!("function '{}' returns 'void' and has no value", name),
+                    span,
+                )
+                .with_help("call it as a statement instead, for example 'f();'"),
+            );
         }
     }
 

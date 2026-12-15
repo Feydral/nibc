@@ -49,6 +49,7 @@ pub enum Stmt {
     Break(Span),
     Continue(Span),
     Return(ReturnStmt),
+    Expr(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,12 +181,21 @@ pub enum Expr {
         lhs: Box<Expr>,
         rhs: Box<Expr>,
     },
+    Call {
+        name: String,
+        name_span: Span,
+        args: Vec<Expr>,
+        span: Span,
+    },
 }
 
 impl Expr {
     pub fn span(&self) -> Span {
         match self {
-            Expr::Int { span, .. } | Expr::Var { span, .. } | Expr::Unary { span, .. } => *span,
+            Expr::Int { span, .. }
+            | Expr::Var { span, .. }
+            | Expr::Unary { span, .. }
+            | Expr::Call { span, .. } => *span,
             Expr::Binary { lhs, rhs, .. } => Span {
                 start: lhs.span().start,
                 end: rhs.span().end,

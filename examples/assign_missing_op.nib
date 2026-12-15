@@ -1,0 +1,6 @@
+main {
+    uint8 i = 0;
+    for (uint8 k = 0; k < 4; k + 1) {
+        i++;
+    }
+}

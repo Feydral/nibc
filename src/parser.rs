@@ -186,7 +186,12 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
             TokenKind::Keyword(Keyword::Continue) => self.parse_jump("continue", Stmt::Continue),
             TokenKind::Keyword(Keyword::Return) => Ok(Stmt::Return(self.parse_return()?)),
-            TokenKind::Ident => Ok(Stmt::Assign(self.parse_assign()?)),
+            TokenKind::Ident if self.is_assign_start() => Ok(Stmt::Assign(self.parse_assign()?)),
+            TokenKind::Ident
+            | TokenKind::Int
+            | TokenKind::LParen
+            | TokenKind::Bang
+            | TokenKind::Tilde => self.parse_expr_stmt(),
             _ => Err(self.unexpected("a statement")),
         }
     }
@@ -206,6 +211,17 @@ impl<'a> Parser<'a> {
                 end: semi.span.end,
             },
         })
+    }
+
+    fn is_assign_start(&self) -> bool {
+        let next = self.tokens[self.pos + 1].kind;
+        assign_op(next).is_some() || matches!(next, TokenKind::PlusPlus | TokenKind::MinusMinus)
+    }
+
+    fn parse_expr_stmt(&mut self) -> Result<Stmt, Diagnostic> {
+        let expr = self.parse_expr()?;
+        self.expect(TokenKind::Semi, "';'")?;
+        Ok(Stmt::Expr(expr))
     }
 
     fn parse_assign(&mut self) -> Result<Assign, Diagnostic> {
@@ -558,6 +574,30 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_call(&mut self, name: Token) -> Result<Expr, Diagnostic> {
+        self.advance();
+        let mut args = Vec::new();
+        if self.peek().kind != TokenKind::RParen {
+            loop {
+                args.push(self.parse_expr()?);
+                if self.peek().kind != TokenKind::Comma {
+                    break;
+                }
+                self.advance();
+            }
+        }
+        let close = self.expect(TokenKind::RParen, "',' or ')'")?;
+        Ok(Expr::Call {
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            args,
+            span: Span {
+                start: name.span.start,
+                end: close.span.end,
+            },
+        })
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.peek();
         match token.kind {
@@ -572,6 +612,9 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident => {
                 self.advance();
+                if self.peek().kind == TokenKind::LParen {
+                    return self.parse_call(token);
+                }
                 Ok(Expr::Var {
                     name: self.text(token).to_string(),
                     span: token.span,

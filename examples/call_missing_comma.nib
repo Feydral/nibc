@@ -1,0 +1,7 @@
+uint8 f(uint8 a) {
+    return a;
+}
+
+main {
+    uint8 x = f(1 2);
+}
