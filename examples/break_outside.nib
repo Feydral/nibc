@@ -1,6 +1,0 @@
-main {
-    uint8 i = 0;
-    if (i == 0) {
-        break;
-    }
-}

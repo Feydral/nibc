@@ -71,6 +71,7 @@ impl Checker {
         match expr {
             Expr::Int { .. } => {}
             Expr::Var { name, span } => self.use_var(name, *span),
+            Expr::Unary { operand, .. } => self.expr(operand),
             Expr::Binary { lhs, rhs, .. } => {
                 self.expr(lhs);
                 self.expr(rhs);

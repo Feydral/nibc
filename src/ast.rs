@@ -84,6 +84,13 @@ pub enum BinaryOp {
     Ge,
     Eq,
     Ne,
+    And,
+    Or,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Not,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +103,11 @@ pub enum Expr {
         name: String,
         span: Span,
     },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+        span: Span,
+    },
     Binary {
         op: BinaryOp,
         lhs: Box<Expr>,
@@ -106,7 +118,7 @@ pub enum Expr {
 impl Expr {
     pub fn span(&self) -> Span {
         match self {
-            Expr::Int { span, .. } | Expr::Var { span, .. } => *span,
+            Expr::Int { span, .. } | Expr::Var { span, .. } | Expr::Unary { span, .. } => *span,
             Expr::Binary { lhs, rhs, .. } => Span {
                 start: lhs.span().start,
                 end: rhs.span().end,

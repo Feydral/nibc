@@ -1,6 +1,6 @@
 use crate::ast::{
-    Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, IfStmt, LoopStmt, Program, Stmt, VarDecl,
-    WhileStmt,
+    Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, IfStmt, LoopStmt, Program, Stmt, UnaryOp,
+    VarDecl, WhileStmt,
 };
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
@@ -259,6 +259,38 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
+        self.parse_or()
+    }
+
+    fn parse_or(&mut self) -> Result<Expr, Diagnostic> {
+        let mut lhs = self.parse_and()?;
+        while self.peek().kind == TokenKind::PipePipe {
+            self.advance();
+            let rhs = self.parse_and()?;
+            lhs = Expr::Binary {
+                op: BinaryOp::Or,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_and(&mut self) -> Result<Expr, Diagnostic> {
+        let mut lhs = self.parse_equality()?;
+        while self.peek().kind == TokenKind::AmpAmp {
+            self.advance();
+            let rhs = self.parse_equality()?;
+            lhs = Expr::Binary {
+                op: BinaryOp::And,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_equality(&mut self) -> Result<Expr, Diagnostic> {
         let lhs = self.parse_relational()?;
         let op = match self.peek().kind {
             TokenKind::EqEq => BinaryOp::Eq,
@@ -293,7 +325,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
-        let mut lhs = self.parse_primary()?;
+        let mut lhs = self.parse_unary()?;
         loop {
             let op = match self.peek().kind {
                 TokenKind::Plus => BinaryOp::Add,
@@ -301,7 +333,7 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.advance();
-            let rhs = self.parse_primary()?;
+            let rhs = self.parse_unary()?;
             lhs = Expr::Binary {
                 op,
                 lhs: Box::new(lhs),
@@ -309,6 +341,24 @@ impl<'a> Parser<'a> {
             };
         }
         Ok(lhs)
+    }
+
+    fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {
+        let token = self.peek();
+        if token.kind != TokenKind::Bang {
+            return self.parse_primary();
+        }
+        self.advance();
+        let operand = self.parse_unary()?;
+        let span = Span {
+            start: token.span.start,
+            end: operand.span().end,
+        };
+        Ok(Expr::Unary {
+            op: UnaryOp::Not,
+            operand: Box::new(operand),
+            span,
+        })
     }
 
     fn parse_primary(&mut self) -> Result<Expr, Diagnostic> {
