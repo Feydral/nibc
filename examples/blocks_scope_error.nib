@@ -1,8 +1,0 @@
-main {
-    uint8 outer = 1;
-    {
-        uint8 inner = 2;
-        outer += inner;
-    }
-    outer = inner;
-}

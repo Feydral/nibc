@@ -1,0 +1,9 @@
+main {
+    for (uint8 i = 0; i < 4; i++) {
+        uint8 inner = i;
+    }
+    uint8 k = i;
+    do {
+        uint8 flag = 1;
+    } while (flag != 0);
+}

@@ -17,6 +17,8 @@ pub enum Stmt {
     Assign(Assign),
     If(IfStmt),
     While(WhileStmt),
+    DoWhile(DoWhileStmt),
+    For(ForStmt),
     Loop(LoopStmt),
     Block(Block),
     Break(Span),
@@ -69,6 +71,28 @@ pub enum ElseBranch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhileStmt {
     pub condition: Expr,
+    pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoWhileStmt {
+    pub body: Block,
+    pub condition: Expr,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForInit {
+    VarDecl(VarDecl),
+    Assign(Assign),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForStmt {
+    pub init: ForInit,
+    pub condition: Expr,
+    pub step: Assign,
     pub body: Block,
     pub span: Span,
 }

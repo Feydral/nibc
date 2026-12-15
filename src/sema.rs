@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::{Block, ElseBranch, Expr, IfStmt, Program, Stmt};
+use crate::ast::{Assign, Block, ElseBranch, Expr, ForInit, IfStmt, Program, Stmt, VarDecl};
 use crate::diagnostics::Diagnostic;
 use crate::span::Span;
 
@@ -29,32 +29,51 @@ impl Checker {
 
     fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
-            Stmt::VarDecl(decl) => {
-                self.expr(&decl.init);
-                let scope = self.scopes.last_mut().expect("scope stack is never empty");
-                if !scope.insert(decl.name.clone()) {
-                    self.diagnostics.push(
-                        Diagnostic::new(
-                            format!("variable '{}' is already declared in this scope", decl.name),
-                            decl.name_span,
-                        )
-                        .with_help("use a different name or assign to the existing variable"),
-                    );
-                }
-            }
-            Stmt::Assign(assign) => {
-                self.use_var(&assign.name, assign.name_span);
-                self.expr(&assign.value);
-            }
+            Stmt::VarDecl(decl) => self.var_decl(decl),
+            Stmt::Assign(assign) => self.assign(assign),
             Stmt::If(if_stmt) => self.if_stmt(if_stmt),
             Stmt::While(while_stmt) => {
                 self.expr(&while_stmt.condition);
                 self.block(&while_stmt.body);
             }
+            Stmt::DoWhile(do_while) => {
+                self.block(&do_while.body);
+                self.expr(&do_while.condition);
+            }
+            Stmt::For(for_stmt) => {
+                self.scopes.push(HashSet::new());
+                match &for_stmt.init {
+                    ForInit::VarDecl(decl) => self.var_decl(decl),
+                    ForInit::Assign(assign) => self.assign(assign),
+                }
+                self.expr(&for_stmt.condition);
+                self.assign(&for_stmt.step);
+                self.block(&for_stmt.body);
+                self.scopes.pop();
+            }
             Stmt::Loop(loop_stmt) => self.block(&loop_stmt.body),
             Stmt::Block(block) => self.block(block),
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
+    }
+
+    fn var_decl(&mut self, decl: &VarDecl) {
+        self.expr(&decl.init);
+        let scope = self.scopes.last_mut().expect("scope stack is never empty");
+        if !scope.insert(decl.name.clone()) {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!("variable '{}' is already declared in this scope", decl.name),
+                    decl.name_span,
+                )
+                .with_help("use a different name or assign to the existing variable"),
+            );
+        }
+    }
+
+    fn assign(&mut self, assign: &Assign) {
+        self.use_var(&assign.name, assign.name_span);
+        self.expr(&assign.value);
     }
 
     fn if_stmt(&mut self, if_stmt: &IfStmt) {

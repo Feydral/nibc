@@ -1,0 +1,35 @@
+main {
+    uint8 sum = 0;
+    for (uint8 i = 0; i < 10; i++) {
+        if (i == 3) {
+            continue;
+        }
+        if (i == 7) {
+            break;
+        }
+        sum += i;
+    }
+    uint8 j = 0;
+    for (j = 5; j != 0; j -= 1) {
+        sum ^= j;
+    }
+    for (uint8 y = 0; y < 4; y++) {
+        for (uint8 x = 0; x < 4; x++) {
+            if (x == y) {
+                break;
+            }
+        }
+    }
+    uint8 b = 0;
+    do {
+        b++;
+        if (b == 2) {
+            continue;
+        }
+    } while (b < 5);
+    do {
+        do {
+            b--;
+        } while (b > 3);
+    } while (b != 0);
+}

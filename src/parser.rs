@@ -1,6 +1,6 @@
 use crate::ast::{
-    Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, IfStmt, LoopStmt, Program, Stmt, UnaryOp,
-    VarDecl, WhileStmt,
+    Assign, AssignOp, BinaryOp, Block, DoWhileStmt, ElseBranch, Expr, ForInit, ForStmt, IfStmt,
+    LoopStmt, Program, Stmt, UnaryOp, VarDecl, WhileStmt,
 };
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
@@ -96,6 +96,8 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Uint8) => Ok(Stmt::VarDecl(self.parse_var_decl()?)),
             TokenKind::Keyword(Keyword::If) => Ok(Stmt::If(self.parse_if()?)),
             TokenKind::Keyword(Keyword::While) => Ok(Stmt::While(self.parse_while()?)),
+            TokenKind::Keyword(Keyword::Do) => Ok(Stmt::DoWhile(self.parse_do_while()?)),
+            TokenKind::Keyword(Keyword::For) => Ok(Stmt::For(self.parse_for()?)),
             TokenKind::Keyword(Keyword::Loop) => Ok(Stmt::Loop(self.parse_loop()?)),
             TokenKind::LBrace => Ok(Stmt::Block(self.parse_block()?)),
             TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
@@ -123,11 +125,20 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_assign(&mut self) -> Result<Assign, Diagnostic> {
+        let mut assign = self.parse_assign_without_semi()?;
+        let semi = self.expect(TokenKind::Semi, "';'")?;
+        assign.span.end = semi.span.end;
+        Ok(assign)
+    }
+
+    fn parse_assign_without_semi(&mut self) -> Result<Assign, Diagnostic> {
         let name = self.advance();
         let op_token = self.peek();
-        let (op, value) = if let Some(op) = assign_op(op_token.kind) {
+        let (op, value, end) = if let Some(op) = assign_op(op_token.kind) {
             self.advance();
-            (op, self.parse_expr()?)
+            let value = self.parse_expr()?;
+            let end = value.span().end;
+            (op, value, end)
         } else if matches!(op_token.kind, TokenKind::PlusPlus | TokenKind::MinusMinus) {
             self.advance();
             let op = if op_token.kind == TokenKind::PlusPlus {
@@ -139,11 +150,10 @@ impl<'a> Parser<'a> {
                 value: 1,
                 span: op_token.span,
             };
-            (op, one)
+            (op, one, op_token.span.end)
         } else {
             return Err(self.unexpected("an assignment operator, '++' or '--'"));
         };
-        let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(Assign {
             name: self.text(name).to_string(),
             name_span: name.span,
@@ -151,7 +161,7 @@ impl<'a> Parser<'a> {
             value,
             span: Span {
                 start: name.span.start,
-                end: semi.span.end,
+                end,
             },
         })
     }
@@ -207,6 +217,53 @@ impl<'a> Parser<'a> {
         let end = body.span.end;
         Ok(WhileStmt {
             condition,
+            body,
+            span: Span {
+                start: start.span.start,
+                end,
+            },
+        })
+    }
+
+    fn parse_do_while(&mut self) -> Result<DoWhileStmt, Diagnostic> {
+        let start = self.advance();
+        let body = self.parse_loop_body()?;
+        self.expect(TokenKind::Keyword(Keyword::While), "'while'")
+            .map_err(|d| d.with_help("the body of a 'do' loop must be followed by 'while'"))?;
+        let condition = self.parse_condition("while")?;
+        let semi = self.expect(TokenKind::Semi, "';'")?;
+        Ok(DoWhileStmt {
+            body,
+            condition,
+            span: Span {
+                start: start.span.start,
+                end: semi.span.end,
+            },
+        })
+    }
+
+    fn parse_for(&mut self) -> Result<ForStmt, Diagnostic> {
+        let start = self.advance();
+        self.expect(TokenKind::LParen, "'('")
+            .map_err(|d| d.with_help("the loop header after 'for' must be in parentheses"))?;
+        let init = match self.peek().kind {
+            TokenKind::Keyword(Keyword::Uint8) => ForInit::VarDecl(self.parse_var_decl()?),
+            TokenKind::Ident => ForInit::Assign(self.parse_assign()?),
+            _ => return Err(self.unexpected("a variable declaration or an assignment")),
+        };
+        let condition = self.parse_expr()?;
+        self.expect(TokenKind::Semi, "';'")?;
+        if self.peek().kind != TokenKind::Ident {
+            return Err(self.unexpected("an assignment"));
+        }
+        let step = self.parse_assign_without_semi()?;
+        self.expect(TokenKind::RParen, "')'")?;
+        let body = self.parse_loop_body()?;
+        let end = body.span.end;
+        Ok(ForStmt {
+            init,
+            condition,
+            step,
             body,
             span: Span {
                 start: start.span.start,
