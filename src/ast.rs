@@ -58,6 +58,10 @@ pub struct WhileStmt {
 pub enum BinaryOp {
     Add,
     Sub,
+    Lt,
+    Le,
+    Gt,
+    Ge,
     Eq,
     Ne,
 }

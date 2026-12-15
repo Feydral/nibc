@@ -189,10 +189,28 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
-        let lhs = self.parse_additive()?;
+        let lhs = self.parse_relational()?;
         let op = match self.peek().kind {
             TokenKind::EqEq => BinaryOp::Eq,
             TokenKind::BangEq => BinaryOp::Ne,
+            _ => return Ok(lhs),
+        };
+        self.advance();
+        let rhs = self.parse_relational()?;
+        Ok(Expr::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        })
+    }
+
+    fn parse_relational(&mut self) -> Result<Expr, Diagnostic> {
+        let lhs = self.parse_additive()?;
+        let op = match self.peek().kind {
+            TokenKind::Lt => BinaryOp::Lt,
+            TokenKind::LtEq => BinaryOp::Le,
+            TokenKind::Gt => BinaryOp::Gt,
+            TokenKind::GtEq => BinaryOp::Ge,
             _ => return Ok(lhs),
         };
         self.advance();
