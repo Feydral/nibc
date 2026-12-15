@@ -307,7 +307,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_relational(&mut self) -> Result<Expr, Diagnostic> {
-        let lhs = self.parse_additive()?;
+        let lhs = self.parse_bit_or()?;
         let op = match self.peek().kind {
             TokenKind::Lt => BinaryOp::Lt,
             TokenKind::LtEq => BinaryOp::Le,
@@ -316,12 +316,56 @@ impl<'a> Parser<'a> {
             _ => return Ok(lhs),
         };
         self.advance();
-        let rhs = self.parse_additive()?;
+        let rhs = self.parse_bit_or()?;
         Ok(Expr::Binary {
             op,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         })
+    }
+
+    fn parse_binary_level(
+        &mut self,
+        next: fn(&mut Self) -> Result<Expr, Diagnostic>,
+        ops: &[(TokenKind, BinaryOp)],
+    ) -> Result<Expr, Diagnostic> {
+        let mut lhs = next(self)?;
+        loop {
+            let kind = self.peek().kind;
+            let Some(&(_, op)) = ops.iter().find(|(k, _)| *k == kind) else {
+                break;
+            };
+            self.advance();
+            let rhs = next(self)?;
+            lhs = Expr::Binary {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            };
+        }
+        Ok(lhs)
+    }
+
+    fn parse_bit_or(&mut self) -> Result<Expr, Diagnostic> {
+        self.parse_binary_level(Self::parse_bit_xor, &[(TokenKind::Pipe, BinaryOp::BitOr)])
+    }
+
+    fn parse_bit_xor(&mut self) -> Result<Expr, Diagnostic> {
+        self.parse_binary_level(Self::parse_bit_and, &[(TokenKind::Caret, BinaryOp::BitXor)])
+    }
+
+    fn parse_bit_and(&mut self) -> Result<Expr, Diagnostic> {
+        self.parse_binary_level(Self::parse_shift, &[(TokenKind::Amp, BinaryOp::BitAnd)])
+    }
+
+    fn parse_shift(&mut self) -> Result<Expr, Diagnostic> {
+        self.parse_binary_level(
+            Self::parse_additive,
+            &[
+                (TokenKind::Shl, BinaryOp::Shl),
+                (TokenKind::Shr, BinaryOp::Shr),
+            ],
+        )
     }
 
     fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
@@ -345,9 +389,11 @@ impl<'a> Parser<'a> {
 
     fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.peek();
-        if token.kind != TokenKind::Bang {
-            return self.parse_primary();
-        }
+        let op = match token.kind {
+            TokenKind::Bang => UnaryOp::Not,
+            TokenKind::Tilde => UnaryOp::BitNot,
+            _ => return self.parse_primary(),
+        };
         self.advance();
         let operand = self.parse_unary()?;
         let span = Span {
@@ -355,7 +401,7 @@ impl<'a> Parser<'a> {
             end: operand.span().end,
         };
         Ok(Expr::Unary {
-            op: UnaryOp::Not,
+            op,
             operand: Box::new(operand),
             span,
         })

@@ -86,11 +86,17 @@ pub enum BinaryOp {
     Ne,
     And,
     Or,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
     Not,
+    BitNot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
