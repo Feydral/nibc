@@ -34,8 +34,16 @@ pub struct VarDecl {
 pub struct Assign {
     pub name: String,
     pub name_span: Span,
+    pub op: AssignOp,
     pub value: Expr,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignOp {
+    Set,
+    Add,
+    Sub,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

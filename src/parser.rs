@@ -1,5 +1,6 @@
 use crate::ast::{
-    Assign, BinaryOp, Block, ElseBranch, Expr, IfStmt, LoopStmt, Program, Stmt, VarDecl, WhileStmt,
+    Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, IfStmt, LoopStmt, Program, Stmt, VarDecl,
+    WhileStmt,
 };
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
@@ -122,12 +123,37 @@ impl<'a> Parser<'a> {
 
     fn parse_assign(&mut self) -> Result<Assign, Diagnostic> {
         let name = self.advance();
-        self.expect(TokenKind::Eq, "'='")?;
-        let value = self.parse_expr()?;
+        let op_token = self.peek();
+        let (op, value) = match op_token.kind {
+            TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq => {
+                self.advance();
+                let op = match op_token.kind {
+                    TokenKind::PlusEq => AssignOp::Add,
+                    TokenKind::MinusEq => AssignOp::Sub,
+                    _ => AssignOp::Set,
+                };
+                (op, self.parse_expr()?)
+            }
+            TokenKind::PlusPlus | TokenKind::MinusMinus => {
+                self.advance();
+                let op = if op_token.kind == TokenKind::PlusPlus {
+                    AssignOp::Add
+                } else {
+                    AssignOp::Sub
+                };
+                let one = Expr::Int {
+                    value: 1,
+                    span: op_token.span,
+                };
+                (op, one)
+            }
+            _ => return Err(self.unexpected("'=', '+=', '-=', '++' or '--'")),
+        };
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(Assign {
             name: self.text(name).to_string(),
             name_span: name.span,
+            op,
             value,
             span: Span {
                 start: name.span.start,
