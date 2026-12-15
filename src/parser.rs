@@ -111,6 +111,7 @@ impl<'a> Parser<'a> {
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(VarDecl {
             name: self.text(name).to_string(),
+            name_span: name.span,
             init,
             span: Span {
                 start: start.span.start,
@@ -126,6 +127,7 @@ impl<'a> Parser<'a> {
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(Assign {
             name: self.text(name).to_string(),
+            name_span: name.span,
             value,
             span: Span {
                 start: name.span.start,

@@ -1,0 +1,9 @@
+main {
+    uint8 a = a + 1;
+    uint8 a = 2;
+    c = 3;
+    if (a == 2) {
+        uint8 inner = 1;
+    }
+    a = inner;
+}

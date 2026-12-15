@@ -25,6 +25,7 @@ pub enum Stmt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VarDecl {
     pub name: String,
+    pub name_span: Span,
     pub init: Expr,
     pub span: Span,
 }
@@ -32,6 +33,7 @@ pub struct VarDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assign {
     pub name: String,
+    pub name_span: Span,
     pub value: Expr,
     pub span: Span,
 }

@@ -5,6 +5,7 @@ use std::{env, fs};
 use nibc::diagnostics::{Diagnostic, render};
 use nibc::lexer::tokenize;
 use nibc::parser::Parser;
+use nibc::sema;
 use nibc::source::SourceFile;
 
 fn use_color() -> bool {
@@ -41,7 +42,13 @@ fn main() {
 
     let mut parser = Parser::new(&file.text, tokens);
     match parser.parse_program() {
-        Ok(program) => println!("{:#?}", program),
+        Ok(program) => {
+            let diagnostics = sema::check(&program);
+            if !diagnostics.is_empty() {
+                report(&file, &diagnostics);
+            }
+            println!("{:#?}", program);
+        }
         Err(diagnostic) => report(&file, &[diagnostic]),
     }
 }
