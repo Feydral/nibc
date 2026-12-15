@@ -1,4 +1,0 @@
-main {
-    for (uint8 i = 0; i < 4;) {
-    }
-}

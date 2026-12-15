@@ -1,24 +1,54 @@
 use std::collections::HashSet;
 
-use crate::ast::{Assign, Block, ElseBranch, Expr, ForInit, IfStmt, Program, Stmt, VarDecl};
+use crate::ast::{
+    Assign, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt, Type, VarDecl,
+};
 use crate::diagnostics::Diagnostic;
 use crate::span::Span;
 
 struct Checker {
     scopes: Vec<HashSet<String>>,
+    return_type: Type,
     diagnostics: Vec<Diagnostic>,
 }
 
 pub fn check(program: &Program) -> Vec<Diagnostic> {
     let mut checker = Checker {
         scopes: Vec::new(),
+        return_type: Type::Void,
         diagnostics: Vec::new(),
     };
+    let mut names = HashSet::new();
+    for function in &program.functions {
+        if !names.insert(function.name.as_str()) {
+            checker.diagnostics.push(
+                Diagnostic::new(
+                    format!("function '{}' is already defined", function.name),
+                    function.name_span,
+                )
+                .with_help("use a different name"),
+            );
+        }
+        checker.function(function);
+    }
+    checker.return_type = Type::Void;
     checker.block(&program.main);
     checker.diagnostics
 }
 
 impl Checker {
+    fn function(&mut self, function: &Function) {
+        self.return_type = function.return_type;
+        self.scopes.push(HashSet::new());
+        for param in &function.params {
+            self.declare("parameter", &param.name, param.name_span);
+        }
+        for stmt in &function.body.statements {
+            self.stmt(stmt);
+        }
+        self.scopes.pop();
+    }
+
     fn block(&mut self, block: &Block) {
         self.scopes.push(HashSet::new());
         for stmt in &block.statements {
@@ -54,19 +84,39 @@ impl Checker {
             Stmt::Loop(loop_stmt) => self.block(&loop_stmt.body),
             Stmt::Block(block) => self.block(block),
             Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Return(ret) => {
+                if let Some(value) = &ret.value {
+                    self.expr(value);
+                }
+                match (self.return_type, &ret.value) {
+                    (Type::Void, Some(_)) => self.diagnostics.push(
+                        Diagnostic::new("cannot return a value from a 'void' function", ret.span)
+                            .with_help("use 'return;' or change the return type to 'uint8'"),
+                    ),
+                    (Type::Uint8, None) => self.diagnostics.push(
+                        Diagnostic::new("missing return value", ret.span)
+                            .with_help("this function returns 'uint8', use 'return <value>;'"),
+                    ),
+                    _ => {}
+                }
+            }
         }
     }
 
     fn var_decl(&mut self, decl: &VarDecl) {
         self.expr(&decl.init);
+        self.declare("variable", &decl.name, decl.name_span);
+    }
+
+    fn declare(&mut self, kind: &str, name: &str, span: Span) {
         let scope = self.scopes.last_mut().expect("scope stack is never empty");
-        if !scope.insert(decl.name.clone()) {
+        if !scope.insert(name.to_string()) {
             self.diagnostics.push(
                 Diagnostic::new(
-                    format!("variable '{}' is already declared in this scope", decl.name),
-                    decl.name_span,
+                    format!("{} '{}' is already declared in this scope", kind, name),
+                    span,
                 )
-                .with_help("use a different name or assign to the existing variable"),
+                .with_help("use a different name"),
             );
         }
     }

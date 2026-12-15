@@ -1,6 +1,6 @@
 use crate::ast::{
-    Assign, AssignOp, BinaryOp, Block, DoWhileStmt, ElseBranch, Expr, ForInit, ForStmt, IfStmt,
-    LoopStmt, Program, Stmt, UnaryOp, VarDecl, WhileStmt,
+    Assign, AssignOp, BinaryOp, Block, DoWhileStmt, ElseBranch, Expr, ForInit, ForStmt, Function,
+    IfStmt, LoopStmt, Param, Program, ReturnStmt, Stmt, Type, UnaryOp, VarDecl, WhileStmt,
 };
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
@@ -63,10 +63,93 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse_program(&mut self) -> Result<Program, Diagnostic> {
-        self.expect(TokenKind::Keyword(Keyword::Main), "'main'")?;
-        let main = self.parse_block()?;
-        self.expect(TokenKind::Eof, "end of file")?;
-        Ok(Program { main })
+        let mut functions = Vec::new();
+        let mut main = None;
+        loop {
+            match self.peek().kind {
+                TokenKind::Eof => break,
+                TokenKind::Keyword(Keyword::Main) => {
+                    let keyword = self.advance();
+                    let block = self.parse_block()?;
+                    if main.is_some() {
+                        return Err(Diagnostic::new(
+                            "'main' is defined more than once",
+                            keyword.span,
+                        ));
+                    }
+                    main = Some(block);
+                }
+                TokenKind::Keyword(Keyword::Void | Keyword::Uint8) => {
+                    functions.push(self.parse_function()?);
+                }
+                _ => return Err(self.unexpected("a function or 'main'")),
+            }
+        }
+        let Some(main) = main else {
+            return Err(Diagnostic::new("program has no 'main'", self.peek().span)
+                .with_help("add a 'main { ... }' block"));
+        };
+        Ok(Program { functions, main })
+    }
+
+    fn parse_type(&mut self, allow_void: bool) -> Result<Type, Diagnostic> {
+        match self.peek().kind {
+            TokenKind::Keyword(Keyword::Uint8) => {
+                self.advance();
+                Ok(Type::Uint8)
+            }
+            TokenKind::Keyword(Keyword::Void) if allow_void => {
+                self.advance();
+                Ok(Type::Void)
+            }
+            _ => Err(self.unexpected("a type")),
+        }
+    }
+
+    fn parse_function(&mut self) -> Result<Function, Diagnostic> {
+        let start = self.peek();
+        let return_type = self.parse_type(true)?;
+        let name = self.expect(TokenKind::Ident, "a function name")?;
+        self.expect(TokenKind::LParen, "'('")?;
+        let mut params = Vec::new();
+        if self.peek().kind != TokenKind::RParen {
+            loop {
+                params.push(self.parse_param()?);
+                if self.peek().kind != TokenKind::Comma {
+                    break;
+                }
+                self.advance();
+            }
+        }
+        self.expect(TokenKind::RParen, "',' or ')'")?;
+        let body = self.parse_block()?;
+        let end = body.span.end;
+        Ok(Function {
+            return_type,
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            params,
+            body,
+            span: Span {
+                start: start.span.start,
+                end,
+            },
+        })
+    }
+
+    fn parse_param(&mut self) -> Result<Param, Diagnostic> {
+        let start = self.peek();
+        let ty = self.parse_type(false)?;
+        let name = self.expect(TokenKind::Ident, "a parameter name")?;
+        Ok(Param {
+            ty,
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            span: Span {
+                start: start.span.start,
+                end: name.span.end,
+            },
+        })
     }
 
     fn parse_block(&mut self) -> Result<Block, Diagnostic> {
@@ -102,6 +185,7 @@ impl<'a> Parser<'a> {
             TokenKind::LBrace => Ok(Stmt::Block(self.parse_block()?)),
             TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
             TokenKind::Keyword(Keyword::Continue) => self.parse_jump("continue", Stmt::Continue),
+            TokenKind::Keyword(Keyword::Return) => Ok(Stmt::Return(self.parse_return()?)),
             TokenKind::Ident => Ok(Stmt::Assign(self.parse_assign()?)),
             _ => Err(self.unexpected("a statement")),
         }
@@ -290,6 +374,23 @@ impl<'a> Parser<'a> {
         let body = self.parse_block();
         self.loop_depth -= 1;
         body
+    }
+
+    fn parse_return(&mut self) -> Result<ReturnStmt, Diagnostic> {
+        let start = self.advance();
+        let value = if self.peek().kind == TokenKind::Semi {
+            None
+        } else {
+            Some(self.parse_expr()?)
+        };
+        let semi = self.expect(TokenKind::Semi, "';'")?;
+        Ok(ReturnStmt {
+            value,
+            span: Span {
+                start: start.span.start,
+                end: semi.span.end,
+            },
+        })
     }
 
     fn parse_jump(&mut self, keyword: &str, make: fn(Span) -> Stmt) -> Result<Stmt, Diagnostic> {

@@ -1,0 +1,5 @@
+uint8 f(uint8 a, ) {
+    return a;
+}
+
+main {}
