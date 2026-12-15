@@ -52,6 +52,7 @@ impl Checker {
                 self.block(&while_stmt.body);
             }
             Stmt::Loop(loop_stmt) => self.block(&loop_stmt.body),
+            Stmt::Block(block) => self.block(block),
             Stmt::Break(_) | Stmt::Continue(_) => {}
         }
     }

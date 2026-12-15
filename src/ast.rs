@@ -18,6 +18,7 @@ pub enum Stmt {
     If(IfStmt),
     While(WhileStmt),
     Loop(LoopStmt),
+    Block(Block),
     Break(Span),
     Continue(Span),
 }

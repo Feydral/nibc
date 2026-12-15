@@ -97,6 +97,7 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::If) => Ok(Stmt::If(self.parse_if()?)),
             TokenKind::Keyword(Keyword::While) => Ok(Stmt::While(self.parse_while()?)),
             TokenKind::Keyword(Keyword::Loop) => Ok(Stmt::Loop(self.parse_loop()?)),
+            TokenKind::LBrace => Ok(Stmt::Block(self.parse_block()?)),
             TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
             TokenKind::Keyword(Keyword::Continue) => self.parse_jump("continue", Stmt::Continue),
             TokenKind::Ident => Ok(Stmt::Assign(self.parse_assign()?)),

@@ -1,0 +1,20 @@
+main {
+    uint8 outer = 1;
+    {
+        uint8 inner = 2;
+        outer += inner;
+        {
+            uint8 deeper = inner + 1;
+            outer = deeper;
+        }
+    }
+    {
+        uint8 inner = 7;
+        outer = inner;
+    }
+    loop {
+        {
+            break;
+        }
+    }
+}
