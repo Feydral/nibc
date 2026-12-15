@@ -17,6 +17,9 @@ pub enum Stmt {
     Assign(Assign),
     If(IfStmt),
     While(WhileStmt),
+    Loop(LoopStmt),
+    Break(Span),
+    Continue(Span),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +53,12 @@ pub enum ElseBranch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhileStmt {
     pub condition: Expr,
+    pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoopStmt {
     pub body: Block,
     pub span: Span,
 }

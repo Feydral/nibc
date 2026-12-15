@@ -1,5 +1,5 @@
 use crate::ast::{
-    Assign, BinaryOp, Block, ElseBranch, Expr, IfStmt, Program, Stmt, VarDecl, WhileStmt,
+    Assign, BinaryOp, Block, ElseBranch, Expr, IfStmt, LoopStmt, Program, Stmt, VarDecl, WhileStmt,
 };
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
@@ -11,6 +11,7 @@ pub struct Parser<'a> {
     src: &'a str,
     tokens: Vec<Token>,
     pos: usize,
+    loop_depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -19,6 +20,7 @@ impl<'a> Parser<'a> {
             src,
             tokens,
             pos: 0,
+            loop_depth: 0,
         }
     }
 
@@ -93,6 +95,9 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Uint8) => Ok(Stmt::VarDecl(self.parse_var_decl()?)),
             TokenKind::Keyword(Keyword::If) => Ok(Stmt::If(self.parse_if()?)),
             TokenKind::Keyword(Keyword::While) => Ok(Stmt::While(self.parse_while()?)),
+            TokenKind::Keyword(Keyword::Loop) => Ok(Stmt::Loop(self.parse_loop()?)),
+            TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
+            TokenKind::Keyword(Keyword::Continue) => self.parse_jump("continue", Stmt::Continue),
             TokenKind::Ident => Ok(Stmt::Assign(self.parse_assign()?)),
             _ => Err(self.unexpected("a statement")),
         }
@@ -176,7 +181,7 @@ impl<'a> Parser<'a> {
     fn parse_while(&mut self) -> Result<WhileStmt, Diagnostic> {
         let start = self.advance();
         let condition = self.parse_condition("while")?;
-        let body = self.parse_block()?;
+        let body = self.parse_loop_body()?;
         let end = body.span.end;
         Ok(WhileStmt {
             condition,
@@ -186,6 +191,42 @@ impl<'a> Parser<'a> {
                 end,
             },
         })
+    }
+
+    fn parse_loop(&mut self) -> Result<LoopStmt, Diagnostic> {
+        let start = self.advance();
+        let body = self.parse_loop_body()?;
+        let end = body.span.end;
+        Ok(LoopStmt {
+            body,
+            span: Span {
+                start: start.span.start,
+                end,
+            },
+        })
+    }
+
+    fn parse_loop_body(&mut self) -> Result<Block, Diagnostic> {
+        self.loop_depth += 1;
+        let body = self.parse_block();
+        self.loop_depth -= 1;
+        body
+    }
+
+    fn parse_jump(&mut self, keyword: &str, make: fn(Span) -> Stmt) -> Result<Stmt, Diagnostic> {
+        let start = self.advance();
+        if self.loop_depth == 0 {
+            return Err(
+                Diagnostic::new(format!("'{}' outside of a loop", keyword), start.span).with_help(
+                    format!("'{}' can only be used inside 'while' or 'loop'", keyword),
+                ),
+            );
+        }
+        let semi = self.expect(TokenKind::Semi, "';'")?;
+        Ok(make(Span {
+            start: start.span.start,
+            end: semi.span.end,
+        }))
     }
 
     fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
