@@ -591,7 +591,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
-        let mut lhs = self.parse_unary()?;
+        let mut lhs = self.parse_cast()?;
         loop {
             let op = match self.peek().kind {
                 TokenKind::Plus => BinaryOp::Add,
@@ -599,7 +599,7 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
             self.advance();
-            let rhs = self.parse_unary()?;
+            let rhs = self.parse_cast()?;
             lhs = Expr::Binary {
                 op,
                 lhs: Box::new(lhs),
@@ -607,6 +607,24 @@ impl<'a> Parser<'a> {
             };
         }
         Ok(lhs)
+    }
+
+    fn parse_cast(&mut self) -> Result<Expr, Diagnostic> {
+        let mut expr = self.parse_unary()?;
+        while self.peek().kind == TokenKind::Keyword(Keyword::As) {
+            self.advance();
+            let ty = self.parse_type(false)?;
+            let end = self.tokens[self.pos - 1].span.end;
+            expr = Expr::Cast {
+                span: Span {
+                    start: expr.span().start,
+                    end,
+                },
+                operand: Box::new(expr),
+                ty,
+            };
+        }
+        Ok(expr)
     }
 
     fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {

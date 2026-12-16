@@ -1,0 +1,26 @@
+uint16 widen(uint8 value) {
+    return value as uint16;
+}
+
+uint8 narrow(uint16 value) {
+    return value as uint8;
+}
+
+bool toBool(uint8 value) {
+    return value != 0;
+}
+
+main {
+    uint8 small = 200;
+    uint16 big = small as uint16;
+    big = big + small as uint16;
+    small = (big >> 8) as uint8;
+    small = big as uint8 & 0x0F;
+    big = widen(small) as uint16 as uint16;
+    bool flag = toBool(small);
+    small = flag as uint8;
+    small = !flag as uint8;
+    if (narrow(big) as uint16 == big) {
+        small++;
+    }
+}

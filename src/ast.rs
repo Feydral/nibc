@@ -204,6 +204,11 @@ pub enum Expr {
         name: String,
         span: Span,
     },
+    Cast {
+        operand: Box<Expr>,
+        ty: Type,
+        span: Span,
+    },
     Unary {
         op: UnaryOp,
         operand: Box<Expr>,
@@ -229,6 +234,7 @@ impl Expr {
             | Expr::Bool { span, .. }
             | Expr::Var { span, .. }
             | Expr::Unary { span, .. }
+            | Expr::Cast { span, .. }
             | Expr::Call { span, .. } => *span,
             Expr::Binary { lhs, rhs, .. } => Span {
                 start: lhs.span().start,
