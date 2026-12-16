@@ -4,6 +4,7 @@ use crate::ast::{
     Assign, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt, Type, VarDecl,
 };
 use crate::diagnostics::Diagnostic;
+use crate::flow;
 use crate::span::Span;
 
 struct Signature {
@@ -67,6 +68,22 @@ impl Checker {
             self.stmt(stmt);
         }
         self.scopes.pop();
+        if function.return_type != Type::Void && flow::falls_through(&function.body) {
+            let end = function.body.span.end;
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!(
+                        "function '{}' can reach its end without returning a value",
+                        function.name
+                    ),
+                    Span {
+                        start: end - 1,
+                        end,
+                    },
+                )
+                .with_help("make sure every path ends with 'return <value>;'"),
+            );
+        }
     }
 
     fn block(&mut self, block: &Block) {
