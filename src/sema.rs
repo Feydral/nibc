@@ -14,6 +14,7 @@ struct Signature {
 struct Checker {
     scopes: Vec<HashSet<String>>,
     signatures: HashMap<String, Signature>,
+    labels: HashSet<String>,
     return_type: Type,
     diagnostics: Vec<Diagnostic>,
 }
@@ -22,6 +23,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
     let mut checker = Checker {
         scopes: Vec::new(),
         signatures: HashMap::new(),
+        labels: HashSet::new(),
         return_type: Type::Void,
         diagnostics: Vec::new(),
     };
@@ -48,6 +50,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         checker.function(function);
     }
     checker.return_type = Type::Void;
+    checker.start_labels(&program.main);
     checker.block(&program.main);
     checker.diagnostics
 }
@@ -55,6 +58,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
 impl Checker {
     fn function(&mut self, function: &Function) {
         self.return_type = function.return_type;
+        self.start_labels(&function.body);
         self.scopes.push(HashSet::new());
         for param in &function.params {
             self.declare("parameter", &param.name, param.name_span);
@@ -99,7 +103,18 @@ impl Checker {
             }
             Stmt::Loop(loop_stmt) => self.block(&loop_stmt.body),
             Stmt::Block(block) => self.block(block),
-            Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::Label(_) => {}
+            Stmt::Goto(goto) => {
+                if !self.labels.contains(&goto.label) {
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            format!("goto to undefined label '{}'", goto.label),
+                            goto.label_span,
+                        )
+                        .with_help("a label must be declared in the same function"),
+                    );
+                }
+            }
             Stmt::Expr(Expr::Call {
                 name,
                 name_span,
@@ -130,6 +145,48 @@ impl Checker {
                     _ => {}
                 }
             }
+        }
+    }
+
+    fn start_labels(&mut self, body: &Block) {
+        self.labels.clear();
+        self.collect_labels(body);
+    }
+
+    fn collect_labels(&mut self, block: &Block) {
+        for stmt in &block.statements {
+            match stmt {
+                Stmt::Label(label) => {
+                    if !self.labels.insert(label.name.clone()) {
+                        self.diagnostics.push(
+                            Diagnostic::new(
+                                format!(
+                                    "label '{}' is already declared in this function",
+                                    label.name
+                                ),
+                                label.span,
+                            )
+                            .with_help("use a different name"),
+                        );
+                    }
+                }
+                Stmt::Block(inner) => self.collect_labels(inner),
+                Stmt::If(if_stmt) => self.collect_if_labels(if_stmt),
+                Stmt::While(while_stmt) => self.collect_labels(&while_stmt.body),
+                Stmt::DoWhile(do_while) => self.collect_labels(&do_while.body),
+                Stmt::For(for_stmt) => self.collect_labels(&for_stmt.body),
+                Stmt::Loop(loop_stmt) => self.collect_labels(&loop_stmt.body),
+                _ => {}
+            }
+        }
+    }
+
+    fn collect_if_labels(&mut self, if_stmt: &IfStmt) {
+        self.collect_labels(&if_stmt.then_block);
+        match &if_stmt.else_branch {
+            Some(ElseBranch::Block(block)) => self.collect_labels(block),
+            Some(ElseBranch::If(nested)) => self.collect_if_labels(nested),
+            None => {}
         }
     }
 

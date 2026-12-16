@@ -1,6 +1,7 @@
 use crate::ast::{
     Assign, AssignOp, BinaryOp, Block, DoWhileStmt, ElseBranch, Expr, ForInit, ForStmt, Function,
-    IfStmt, LoopStmt, Param, Program, ReturnStmt, Stmt, Type, UnaryOp, VarDecl, WhileStmt,
+    GotoStmt, IfStmt, Label, LoopStmt, Param, Program, ReturnStmt, Stmt, Type, UnaryOp, VarDecl,
+    WhileStmt,
 };
 use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
@@ -186,6 +187,8 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
             TokenKind::Keyword(Keyword::Continue) => self.parse_jump("continue", Stmt::Continue),
             TokenKind::Keyword(Keyword::Return) => Ok(Stmt::Return(self.parse_return()?)),
+            TokenKind::Keyword(Keyword::Goto) => Ok(Stmt::Goto(self.parse_goto()?)),
+            TokenKind::Tick => Ok(Stmt::Label(self.parse_label()?)),
             TokenKind::Ident if self.is_assign_start() => Ok(Stmt::Assign(self.parse_assign()?)),
             TokenKind::Ident
             | TokenKind::Int
@@ -390,6 +393,41 @@ impl<'a> Parser<'a> {
         let body = self.parse_block();
         self.loop_depth -= 1;
         body
+    }
+
+    fn parse_label_name(&mut self) -> Result<(String, Span), Diagnostic> {
+        let tick = self.expect(TokenKind::Tick, "a label like 'name")?;
+        let name = self.expect(TokenKind::Ident, "a label name")?;
+        let span = Span {
+            start: tick.span.start,
+            end: name.span.end,
+        };
+        if name.span.start != tick.span.end {
+            return Err(Diagnostic::new(
+                "a label name must directly follow the apostrophe",
+                span,
+            ));
+        }
+        Ok((self.text(name).to_string(), span))
+    }
+
+    fn parse_label(&mut self) -> Result<Label, Diagnostic> {
+        let (name, span) = self.parse_label_name()?;
+        Ok(Label { name, span })
+    }
+
+    fn parse_goto(&mut self) -> Result<GotoStmt, Diagnostic> {
+        let start = self.advance();
+        let (label, label_span) = self.parse_label_name()?;
+        let semi = self.expect(TokenKind::Semi, "';'")?;
+        Ok(GotoStmt {
+            label,
+            label_span,
+            span: Span {
+                start: start.span.start,
+                end: semi.span.end,
+            },
+        })
     }
 
     fn parse_return(&mut self) -> Result<ReturnStmt, Diagnostic> {

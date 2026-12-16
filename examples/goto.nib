@@ -1,0 +1,45 @@
+uint8 findFirstZero(uint8 length) {
+    uint8 i = 0;
+
+    'searchLoop
+    if (i >= length) {
+        goto 'notFound;
+    }
+    if (i == 7) {
+        goto 'found;
+    }
+    i++;
+    goto 'searchLoop;
+
+    'found
+    return i;
+
+    'notFound
+    return 255;
+}
+
+void nestedExit() {
+    for (uint8 y = 0; y < 10; y++) {
+        for (uint8 x = 0; x < 10; x++) {
+            if (x == y) {
+                goto 'done;
+            }
+        }
+    }
+
+    'done
+}
+
+main {
+    uint8 a = 0;
+    goto 'skip;
+    a = 1;
+    'skip
+    while (a < 3) {
+        a++;
+        if (a == 2) {
+            goto 'again;
+        }
+    }
+    'again
+}

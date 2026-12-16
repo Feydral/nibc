@@ -49,7 +49,22 @@ pub enum Stmt {
     Break(Span),
     Continue(Span),
     Return(ReturnStmt),
+    Label(Label),
+    Goto(GotoStmt),
     Expr(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GotoStmt {
+    pub label: String,
+    pub label_span: Span,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
