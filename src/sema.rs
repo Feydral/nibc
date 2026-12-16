@@ -155,9 +155,12 @@ impl Checker {
                         Diagnostic::new("cannot return a value from a 'void' function", ret.span)
                             .with_help("use 'return;' or change the return type to 'uint8'"),
                     ),
-                    (Type::Uint8, None) => self.diagnostics.push(
-                        Diagnostic::new("missing return value", ret.span)
-                            .with_help("this function returns 'uint8', use 'return <value>;'"),
+                    (Type::Void, None) => {}
+                    (ty, None) => self.diagnostics.push(
+                        Diagnostic::new("missing return value", ret.span).with_help(format!(
+                            "this function returns '{}', use 'return <value>;'",
+                            ty.name()
+                        )),
                     ),
                     _ => {}
                 }
@@ -242,7 +245,7 @@ impl Checker {
 
     fn expr(&mut self, expr: &Expr) {
         match expr {
-            Expr::Int { .. } => {}
+            Expr::Int { .. } | Expr::Bool { .. } => {}
             Expr::Var { name, span } => self.use_var(name, *span),
             Expr::Unary { operand, .. } => self.expr(operand),
             Expr::Binary { lhs, rhs, .. } => {
@@ -306,7 +309,7 @@ impl Checker {
         self.diagnostics.push(
             Diagnostic::new(format!("use of undeclared variable '{}'", name), span).with_help(
                 format!(
-                    "declare it first with 'uint8 {} = ...;' in an enclosing scope",
+                    "declare it first with '<type> {} = ...;' in an enclosing scope",
                     name
                 ),
             ),

@@ -80,7 +80,9 @@ impl<'a> Parser<'a> {
                     }
                     main = Some(block);
                 }
-                TokenKind::Keyword(Keyword::Void | Keyword::Uint8) => {
+                TokenKind::Keyword(
+                    Keyword::Void | Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool,
+                ) => {
                     functions.push(self.parse_function()?);
                 }
                 _ => return Err(self.unexpected("a function or 'main'")),
@@ -98,6 +100,14 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Uint8) => {
                 self.advance();
                 Ok(Type::Uint8)
+            }
+            TokenKind::Keyword(Keyword::Uint16) => {
+                self.advance();
+                Ok(Type::Uint16)
+            }
+            TokenKind::Keyword(Keyword::Bool) => {
+                self.advance();
+                Ok(Type::Bool)
             }
             TokenKind::Keyword(Keyword::Void) if allow_void => {
                 self.advance();
@@ -177,7 +187,9 @@ impl<'a> Parser<'a> {
 
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {
-            TokenKind::Keyword(Keyword::Uint8) => Ok(Stmt::VarDecl(self.parse_var_decl()?)),
+            TokenKind::Keyword(Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool) => {
+                Ok(Stmt::VarDecl(self.parse_var_decl()?))
+            }
             TokenKind::Keyword(Keyword::If) => Ok(Stmt::If(self.parse_if()?)),
             TokenKind::Keyword(Keyword::While) => Ok(Stmt::While(self.parse_while()?)),
             TokenKind::Keyword(Keyword::Do) => Ok(Stmt::DoWhile(self.parse_do_while()?)),
@@ -194,18 +206,21 @@ impl<'a> Parser<'a> {
             | TokenKind::Int
             | TokenKind::LParen
             | TokenKind::Bang
-            | TokenKind::Tilde => self.parse_expr_stmt(),
+            | TokenKind::Tilde
+            | TokenKind::Keyword(Keyword::True | Keyword::False) => self.parse_expr_stmt(),
             _ => Err(self.unexpected("a statement")),
         }
     }
 
     fn parse_var_decl(&mut self) -> Result<VarDecl, Diagnostic> {
-        let start = self.advance();
+        let start = self.peek();
+        let ty = self.parse_type(false)?;
         let name = self.expect(TokenKind::Ident, "a variable name")?;
         self.expect(TokenKind::Eq, "'='")?;
         let init = self.parse_expr()?;
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(VarDecl {
+            ty,
             name: self.text(name).to_string(),
             name_span: name.span,
             init,
@@ -350,7 +365,9 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::LParen, "'('")
             .map_err(|d| d.with_help("the loop header after 'for' must be in parentheses"))?;
         let init = match self.peek().kind {
-            TokenKind::Keyword(Keyword::Uint8) => ForInit::VarDecl(self.parse_var_decl()?),
+            TokenKind::Keyword(Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool) => {
+                ForInit::VarDecl(self.parse_var_decl()?)
+            }
             TokenKind::Ident => ForInit::Assign(self.parse_assign()?),
             _ => return Err(self.unexpected("a variable declaration or an assignment")),
         };
@@ -639,6 +656,13 @@ impl<'a> Parser<'a> {
     fn parse_primary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.peek();
         match token.kind {
+            TokenKind::Keyword(Keyword::True | Keyword::False) => {
+                self.advance();
+                Ok(Expr::Bool {
+                    value: token.kind == TokenKind::Keyword(Keyword::True),
+                    span: token.span,
+                })
+            }
             TokenKind::Int => {
                 self.advance();
                 let value = parse_int(self.text(token))

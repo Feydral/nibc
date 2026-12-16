@@ -10,6 +10,19 @@ pub struct Program {
 pub enum Type {
     Void,
     Uint8,
+    Uint16,
+    Bool,
+}
+
+impl Type {
+    pub fn name(self) -> &'static str {
+        match self {
+            Type::Void => "void",
+            Type::Uint8 => "uint8",
+            Type::Uint16 => "uint16",
+            Type::Bool => "bool",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +88,7 @@ pub struct ReturnStmt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VarDecl {
+    pub ty: Type,
     pub name: String,
     pub name_span: Span,
     pub init: Expr,
@@ -182,6 +196,10 @@ pub enum Expr {
         value: u16,
         span: Span,
     },
+    Bool {
+        value: bool,
+        span: Span,
+    },
     Var {
         name: String,
         span: Span,
@@ -208,6 +226,7 @@ impl Expr {
     pub fn span(&self) -> Span {
         match self {
             Expr::Int { span, .. }
+            | Expr::Bool { span, .. }
             | Expr::Var { span, .. }
             | Expr::Unary { span, .. }
             | Expr::Call { span, .. } => *span,
