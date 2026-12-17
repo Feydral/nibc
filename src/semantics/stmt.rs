@@ -1,0 +1,168 @@
+use super::Checker;
+use super::ty::Ty;
+use std::collections::HashMap;
+
+use crate::ast::{Assign, AssignOp, Block, ElseBranch, Expr, ForInit, IfStmt, Stmt, Type, VarDecl};
+use crate::source::diagnostics::Diagnostic;
+
+impl Checker {
+    pub(super) fn block(&mut self, block: &Block) {
+        self.scopes.push(HashMap::new());
+        for stmt in &block.statements {
+            self.stmt(stmt);
+        }
+        self.scopes.pop();
+    }
+
+    pub(super) fn stmt(&mut self, stmt: &Stmt) {
+        match stmt {
+            Stmt::VarDecl(decl) => self.var_decl(decl),
+            Stmt::Assign(assign) => self.assign(assign),
+            Stmt::If(if_stmt) => self.if_stmt(if_stmt),
+            Stmt::While(while_stmt) => {
+                let ty = self.expr(&while_stmt.condition);
+                self.expect_bool(ty, &while_stmt.condition, "while");
+                self.block(&while_stmt.body);
+            }
+            Stmt::DoWhile(do_while) => {
+                self.block(&do_while.body);
+                let ty = self.expr(&do_while.condition);
+                self.expect_bool(ty, &do_while.condition, "do-while");
+            }
+            Stmt::For(for_stmt) => {
+                self.scopes.push(HashMap::new());
+                match &for_stmt.init {
+                    ForInit::VarDecl(decl) => self.var_decl(decl),
+                    ForInit::Assign(assign) => self.assign(assign),
+                }
+                let ty = self.expr(&for_stmt.condition);
+                self.expect_bool(ty, &for_stmt.condition, "for");
+                self.assign(&for_stmt.step);
+                self.block(&for_stmt.body);
+                self.scopes.pop();
+            }
+            Stmt::Loop(loop_stmt) => self.block(&loop_stmt.body),
+            Stmt::Block(block) => self.block(block),
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::Label(_) => {}
+            Stmt::Goto(goto) => {
+                if !self.labels.contains(&goto.label) {
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            format!("goto to undefined label '{}'", goto.label),
+                            goto.label_span,
+                        )
+                        .with_help("a label must be declared in the same function"),
+                    );
+                }
+            }
+            Stmt::Expr(Expr::Call {
+                name,
+                name_span,
+                args,
+                span,
+            }) => {
+                self.call(name, *name_span, args, *span, false);
+            }
+            Stmt::Expr(expr) => {
+                self.expr(expr);
+                self.diagnostics.push(
+                    Diagnostic::new("expression has no effect", expr.span()).with_help(
+                        "only function calls can be used as statements; did you mean an assignment like 'i += 1;'?",
+                    ),
+                );
+            }
+            Stmt::Return(ret) => {
+                let value_ty = ret.value.as_ref().and_then(|value| self.expr(value));
+                match (self.return_type, &ret.value) {
+                    (Type::Void, Some(_)) => self.diagnostics.push(
+                        Diagnostic::new("cannot return a value from a 'void' function", ret.span)
+                            .with_help("use 'return;' or change the return type to 'uint8'"),
+                    ),
+                    (Type::Void, None) => {}
+                    (ty, None) => self.diagnostics.push(
+                        Diagnostic::new("missing return value", ret.span).with_help(format!(
+                            "this function returns '{}', use 'return <value>;'",
+                            ty.name()
+                        )),
+                    ),
+                    (ty, Some(value)) => {
+                        if let Some(expected) = Ty::from_type(ty) {
+                            self.expect_type(expected, value_ty, value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn var_decl(&mut self, decl: &VarDecl) {
+        let init_ty = self.expr(&decl.init);
+        if let Some(expected) = Ty::from_type(decl.ty) {
+            self.expect_type(expected, init_ty, &decl.init);
+        }
+        self.declare("variable", &decl.name, decl.ty, decl.name_span);
+    }
+
+    fn assign(&mut self, assign: &Assign) {
+        let var_ty = self.use_var(&assign.name, assign.name_span);
+        let value_ty = self.expr(&assign.value);
+        let (Some(var_ty), Some(value_ty)) = (var_ty, value_ty) else {
+            return;
+        };
+        if assign.op == AssignOp::Set {
+            self.expect_type(var_ty, Some(value_ty), &assign.value);
+            return;
+        }
+        let message = format!(
+            "operator '{}' cannot be applied to 'bool'",
+            assign.op.symbol()
+        );
+        if var_ty == Ty::Bool {
+            self.diagnostics.push(
+                Diagnostic::new(message, assign.name_span)
+                    .with_help("a 'bool' variable can only be assigned with '='"),
+            );
+            return;
+        }
+        if value_ty == Ty::Bool {
+            self.diagnostics.push(
+                Diagnostic::new(message, assign.value.span())
+                    .with_help("use 'as uint8' to convert a 'bool' to a number"),
+            );
+            return;
+        }
+        if !matches!(assign.op, AssignOp::Shl | AssignOp::Shr) {
+            self.expect_type(var_ty, Some(value_ty), &assign.value);
+        }
+    }
+
+    fn if_stmt(&mut self, if_stmt: &IfStmt) {
+        let ty = self.expr(&if_stmt.condition);
+        self.expect_bool(ty, &if_stmt.condition, "if");
+        self.block(&if_stmt.then_block);
+        match &if_stmt.else_branch {
+            Some(ElseBranch::Block(block)) => self.block(block),
+            Some(ElseBranch::If(nested)) => self.if_stmt(nested),
+            None => {}
+        }
+    }
+
+    fn expect_bool(&mut self, ty: Option<Ty>, condition: &Expr, keyword: &str) {
+        let Some(ty) = ty else {
+            return;
+        };
+        if ty != Ty::Bool {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!(
+                        "condition of '{}' must be 'bool', found '{}'",
+                        keyword,
+                        ty.name()
+                    ),
+                    condition.span(),
+                )
+                .with_help("compare with '==' or '!=' to get a 'bool'"),
+            );
+        }
+    }
+}
