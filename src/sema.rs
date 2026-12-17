@@ -382,9 +382,21 @@ impl Checker {
                 let operand_ty = self.expr(operand);
                 self.unary(*op, operand_ty, *span)
             }
-            Expr::Cast { operand, ty, .. } => {
-                self.expr(operand);
-                Ty::from_type(*ty)
+            Expr::Cast { operand, ty, span } => {
+                let operand_ty = self.expr(operand);
+                let target = Ty::from_type(*ty);
+                if let (Some(Ty::Bool), Some(from)) = (target, operand_ty) {
+                    if from != Ty::Bool {
+                        self.diagnostics.push(
+                            Diagnostic::new(
+                                format!("cannot cast '{}' to 'bool'", from.name()),
+                                *span,
+                            )
+                            .with_help("use a comparison like 'x != 0' to get a 'bool'"),
+                        );
+                    }
+                }
+                target
             }
             Expr::Binary { op, lhs, rhs } => {
                 let lhs_ty = self.expr(lhs);

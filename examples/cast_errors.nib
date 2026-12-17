@@ -1,0 +1,16 @@
+main {
+    uint8 a = 1;
+    uint16 b = 2;
+    bool flag = true;
+    bool e1 = a as bool;
+    bool e2 = b as bool;
+    bool e3 = 1 as bool;
+    bool ok1 = flag as bool;
+    bool ok2 = (a != 0) as bool;
+    uint8 ok3 = flag as uint8;
+    uint16 ok4 = flag as uint16;
+    uint8 ok5 = 300 as uint8;
+    uint8 ok6 = a as uint8;
+    uint16 ok7 = a as uint16;
+    uint8 ok8 = b as uint8;
+}
