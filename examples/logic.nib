@@ -1,0 +1,17 @@
+main {
+    bool a = true;
+    bool b = false;
+    bool c = true;
+    uint8 x = 1;
+    uint8 y = 2;
+    bool r = x == 1 || y == 2 && !c;
+    bool s = a || b || c;
+    bool t = !!a;
+    bool u = !(x == y) && (x < y || c != b);
+    if (!a || b && c) {
+        x = 0;
+    }
+    while (a && !b && x != 0) {
+        x--;
+    }
+}

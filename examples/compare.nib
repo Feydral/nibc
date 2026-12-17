@@ -1,0 +1,16 @@
+main {
+    uint8 i = 0;
+    uint8 limit = 10;
+    while (i < limit) {
+        i = i + 1;
+    }
+    if (i >= 5) {
+        i = 0;
+    }
+    if (i + 1 <= limit) {
+        i = 1;
+    }
+    if ((limit > i) == true) {
+        i = 2;
+    }
+}

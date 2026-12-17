@@ -3,7 +3,7 @@ bool isZero(uint8 value) {
 }
 
 uint16 widen(uint8 low, uint16 base) {
-    uint16 result = base + low;
+    uint16 result = base + low as uint16;
     return result;
 }
 

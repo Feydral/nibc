@@ -1,11 +1,48 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    Assign, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt, Type, VarDecl,
+    Assign, BinaryOp, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt, Type,
+    UnaryOp, VarDecl,
 };
 use crate::diagnostics::Diagnostic;
 use crate::flow;
 use crate::span::Span;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ty {
+    Uint8,
+    Uint16,
+    Bool,
+    Lit(Option<u16>),
+}
+
+impl Ty {
+    fn from_type(ty: Type) -> Option<Ty> {
+        match ty {
+            Type::Void => None,
+            Type::Uint8 => Some(Ty::Uint8),
+            Type::Uint16 => Some(Ty::Uint16),
+            Type::Bool => Some(Ty::Bool),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Ty::Uint8 => "uint8",
+            Ty::Uint16 => "uint16",
+            Ty::Bool => "bool",
+            Ty::Lit(_) => "integer",
+        }
+    }
+
+    fn max_value(self) -> Option<u16> {
+        match self {
+            Ty::Uint8 => Some(u8::MAX as u16),
+            Ty::Uint16 => Some(u16::MAX),
+            Ty::Bool | Ty::Lit(_) => None,
+        }
+    }
+}
 
 struct Signature {
     param_count: usize,
@@ -13,7 +50,7 @@ struct Signature {
 }
 
 struct Checker {
-    scopes: Vec<HashSet<String>>,
+    scopes: Vec<HashMap<String, Type>>,
     signatures: HashMap<String, Signature>,
     labels: HashSet<String>,
     return_type: Type,
@@ -60,9 +97,9 @@ impl Checker {
     fn function(&mut self, function: &Function) {
         self.return_type = function.return_type;
         self.start_labels(&function.body);
-        self.scopes.push(HashSet::new());
+        self.scopes.push(HashMap::new());
         for param in &function.params {
-            self.declare("parameter", &param.name, param.name_span);
+            self.declare("parameter", &param.name, param.ty, param.name_span);
         }
         for stmt in &function.body.statements {
             self.stmt(stmt);
@@ -87,7 +124,7 @@ impl Checker {
     }
 
     fn block(&mut self, block: &Block) {
-        self.scopes.push(HashSet::new());
+        self.scopes.push(HashMap::new());
         for stmt in &block.statements {
             self.stmt(stmt);
         }
@@ -108,7 +145,7 @@ impl Checker {
                 self.expr(&do_while.condition);
             }
             Stmt::For(for_stmt) => {
-                self.scopes.push(HashSet::new());
+                self.scopes.push(HashMap::new());
                 match &for_stmt.init {
                     ForInit::VarDecl(decl) => self.var_decl(decl),
                     ForInit::Assign(assign) => self.assign(assign),
@@ -137,7 +174,9 @@ impl Checker {
                 name_span,
                 args,
                 span,
-            }) => self.call(name, *name_span, args, *span, false),
+            }) => {
+                self.call(name, *name_span, args, *span, false);
+            }
             Stmt::Expr(expr) => {
                 self.expr(expr);
                 self.diagnostics.push(
@@ -212,12 +251,12 @@ impl Checker {
 
     fn var_decl(&mut self, decl: &VarDecl) {
         self.expr(&decl.init);
-        self.declare("variable", &decl.name, decl.name_span);
+        self.declare("variable", &decl.name, decl.ty, decl.name_span);
     }
 
-    fn declare(&mut self, kind: &str, name: &str, span: Span) {
+    fn declare(&mut self, kind: &str, name: &str, ty: Type, span: Span) {
         let scope = self.scopes.last_mut().expect("scope stack is never empty");
-        if !scope.insert(name.to_string()) {
+        if scope.contains_key(name) {
             self.diagnostics.push(
                 Diagnostic::new(
                     format!("{} '{}' is already declared in this scope", kind, name),
@@ -225,6 +264,8 @@ impl Checker {
                 )
                 .with_help("use a different name"),
             );
+        } else {
+            scope.insert(name.to_string(), ty);
         }
     }
 
@@ -243,14 +284,23 @@ impl Checker {
         }
     }
 
-    fn expr(&mut self, expr: &Expr) {
+    fn expr(&mut self, expr: &Expr) -> Option<Ty> {
         match expr {
-            Expr::Int { .. } | Expr::Bool { .. } => {}
+            Expr::Int { value, .. } => Some(Ty::Lit(Some(*value))),
+            Expr::Bool { .. } => Some(Ty::Bool),
             Expr::Var { name, span } => self.use_var(name, *span),
-            Expr::Unary { operand, .. } | Expr::Cast { operand, .. } => self.expr(operand),
-            Expr::Binary { lhs, rhs, .. } => {
-                self.expr(lhs);
-                self.expr(rhs);
+            Expr::Unary { op, operand, span } => {
+                let operand_ty = self.expr(operand);
+                self.unary(*op, operand_ty, *span)
+            }
+            Expr::Cast { operand, ty, .. } => {
+                self.expr(operand);
+                Ty::from_type(*ty)
+            }
+            Expr::Binary { op, lhs, rhs } => {
+                let lhs_ty = self.expr(lhs);
+                let rhs_ty = self.expr(rhs);
+                self.binary(*op, (lhs_ty, lhs), (rhs_ty, rhs))
             }
             Expr::Call {
                 name,
@@ -261,7 +311,185 @@ impl Checker {
         }
     }
 
-    fn call(&mut self, name: &str, name_span: Span, args: &[Expr], span: Span, as_value: bool) {
+    fn unary(&mut self, op: UnaryOp, operand: Option<Ty>, span: Span) -> Option<Ty> {
+        match op {
+            UnaryOp::Not => {
+                if let Some(ty) = operand {
+                    if ty != Ty::Bool {
+                        self.diagnostics.push(
+                            Diagnostic::new(
+                                format!(
+                                    "operator '!' needs a 'bool' operand, found '{}'",
+                                    ty.name()
+                                ),
+                                span,
+                            )
+                            .with_help("use '~' for the bitwise complement of a number"),
+                        );
+                    }
+                }
+                Some(Ty::Bool)
+            }
+            UnaryOp::BitNot => match operand? {
+                Ty::Bool => {
+                    self.diagnostics.push(
+                        Diagnostic::new("operator '~' cannot be applied to 'bool'", span)
+                            .with_help("use '!' to negate a 'bool'"),
+                    );
+                    None
+                }
+                Ty::Lit(_) => Some(Ty::Lit(None)),
+                ty => Some(ty),
+            },
+        }
+    }
+
+    fn binary(
+        &mut self,
+        op: BinaryOp,
+        left: (Option<Ty>, &Expr),
+        right: (Option<Ty>, &Expr),
+    ) -> Option<Ty> {
+        let (left_ty, lhs) = left;
+        let (right_ty, rhs) = right;
+        let is_bool_result = matches!(
+            op,
+            BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge
+                | BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::And
+                | BinaryOp::Or
+        );
+        let fallback = if is_bool_result { Some(Ty::Bool) } else { None };
+        let (Some(l), Some(r)) = (left_ty, right_ty) else {
+            return fallback;
+        };
+        match op {
+            BinaryOp::And | BinaryOp::Or => {
+                for (ty, operand) in [(l, lhs), (r, rhs)] {
+                    if ty != Ty::Bool {
+                        self.diagnostics.push(
+                            Diagnostic::new(
+                                format!(
+                                    "operator '{}' needs 'bool' operands, found '{}'",
+                                    op.symbol(),
+                                    ty.name()
+                                ),
+                                operand.span(),
+                            )
+                            .with_help("compare with '==' or '!=' to get a 'bool'"),
+                        );
+                    }
+                }
+                Some(Ty::Bool)
+            }
+            BinaryOp::Eq | BinaryOp::Ne => {
+                self.unify(op, (l, lhs), (r, rhs));
+                Some(Ty::Bool)
+            }
+            _ => {
+                if !self.require_numbers(op, [(l, lhs), (r, rhs)]) {
+                    return fallback;
+                }
+                if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
+                    return Some(match l {
+                        Ty::Lit(_) => Ty::Lit(None),
+                        typed => typed,
+                    });
+                }
+                let unified = self.unify(op, (l, lhs), (r, rhs));
+                if is_bool_result {
+                    Some(Ty::Bool)
+                } else {
+                    unified
+                }
+            }
+        }
+    }
+
+    fn require_numbers(&mut self, op: BinaryOp, operands: [(Ty, &Expr); 2]) -> bool {
+        let mut ok = true;
+        for (ty, operand) in operands {
+            if ty == Ty::Bool {
+                ok = false;
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        format!("operator '{}' cannot be applied to 'bool'", op.symbol()),
+                        operand.span(),
+                    )
+                    .with_help("use 'as uint8' to convert a 'bool' to a number"),
+                );
+            }
+        }
+        ok
+    }
+
+    fn unify(&mut self, op: BinaryOp, left: (Ty, &Expr), right: (Ty, &Expr)) -> Option<Ty> {
+        let (l, lhs) = left;
+        let (r, rhs) = right;
+        match (l, r) {
+            (Ty::Lit(_), Ty::Lit(_)) => Some(Ty::Lit(None)),
+            (Ty::Lit(value), ty) if ty != Ty::Bool => {
+                self.check_fits(value, ty, lhs);
+                Some(ty)
+            }
+            (ty, Ty::Lit(value)) if ty != Ty::Bool => {
+                self.check_fits(value, ty, rhs);
+                Some(ty)
+            }
+            (a, b) if a == b => Some(a),
+            (a, b) => {
+                let span = Span {
+                    start: lhs.span().start,
+                    end: rhs.span().end,
+                };
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        format!(
+                            "mismatched types for '{}': '{}' and '{}'",
+                            op.symbol(),
+                            a.name(),
+                            b.name()
+                        ),
+                        span,
+                    )
+                    .with_help("both sides need the same type; convert one side with 'as'"),
+                );
+                None
+            }
+        }
+    }
+
+    fn check_fits(&mut self, value: Option<u16>, ty: Ty, operand: &Expr) {
+        let (Some(value), Some(max)) = (value, ty.max_value()) else {
+            return;
+        };
+        if value > max {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!("literal {} does not fit into '{}'", value, ty.name()),
+                    operand.span(),
+                )
+                .with_help(format!(
+                    "'{}' holds values from 0 to {}",
+                    ty.name(),
+                    max
+                )),
+            );
+        }
+    }
+
+    fn call(
+        &mut self,
+        name: &str,
+        name_span: Span,
+        args: &[Expr],
+        span: Span,
+        as_value: bool,
+    ) -> Option<Ty> {
         for arg in args {
             self.expr(arg);
         }
@@ -270,7 +498,7 @@ impl Checker {
                 format!("call to undefined function '{}'", name),
                 name_span,
             ));
-            return;
+            return None;
         };
         let param_count = signature.param_count;
         let return_type = signature.return_type;
@@ -300,11 +528,12 @@ impl Checker {
                 .with_help("call it as a statement instead, for example 'f();'"),
             );
         }
+        Ty::from_type(return_type)
     }
 
-    fn use_var(&mut self, name: &str, span: Span) {
-        if self.scopes.iter().any(|scope| scope.contains(name)) {
-            return;
+    fn use_var(&mut self, name: &str, span: Span) -> Option<Ty> {
+        if let Some(ty) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
+            return Ty::from_type(*ty);
         }
         self.diagnostics.push(
             Diagnostic::new(format!("use of undeclared variable '{}'", name), span).with_help(
@@ -314,5 +543,6 @@ impl Checker {
                 ),
             ),
         );
+        None
     }
 }
