@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    Assign, BinaryOp, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt, Type,
-    UnaryOp, VarDecl,
+    Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt,
+    Type, UnaryOp, VarDecl,
 };
 use crate::diagnostics::Diagnostic;
 use crate::flow;
@@ -45,7 +45,7 @@ impl Ty {
 }
 
 struct Signature {
-    param_count: usize,
+    params: Vec<Type>,
     return_type: Type,
 }
 
@@ -79,7 +79,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         checker.signatures.insert(
             function.name.clone(),
             Signature {
-                param_count: function.params.len(),
+                params: function.params.iter().map(|param| param.ty).collect(),
                 return_type: function.return_type,
             },
         );
@@ -137,12 +137,14 @@ impl Checker {
             Stmt::Assign(assign) => self.assign(assign),
             Stmt::If(if_stmt) => self.if_stmt(if_stmt),
             Stmt::While(while_stmt) => {
-                self.expr(&while_stmt.condition);
+                let ty = self.expr(&while_stmt.condition);
+                self.expect_bool(ty, &while_stmt.condition, "while");
                 self.block(&while_stmt.body);
             }
             Stmt::DoWhile(do_while) => {
                 self.block(&do_while.body);
-                self.expr(&do_while.condition);
+                let ty = self.expr(&do_while.condition);
+                self.expect_bool(ty, &do_while.condition, "do-while");
             }
             Stmt::For(for_stmt) => {
                 self.scopes.push(HashMap::new());
@@ -150,7 +152,8 @@ impl Checker {
                     ForInit::VarDecl(decl) => self.var_decl(decl),
                     ForInit::Assign(assign) => self.assign(assign),
                 }
-                self.expr(&for_stmt.condition);
+                let ty = self.expr(&for_stmt.condition);
+                self.expect_bool(ty, &for_stmt.condition, "for");
                 self.assign(&for_stmt.step);
                 self.block(&for_stmt.body);
                 self.scopes.pop();
@@ -186,9 +189,7 @@ impl Checker {
                 );
             }
             Stmt::Return(ret) => {
-                if let Some(value) = &ret.value {
-                    self.expr(value);
-                }
+                let value_ty = ret.value.as_ref().and_then(|value| self.expr(value));
                 match (self.return_type, &ret.value) {
                     (Type::Void, Some(_)) => self.diagnostics.push(
                         Diagnostic::new("cannot return a value from a 'void' function", ret.span)
@@ -201,7 +202,11 @@ impl Checker {
                             ty.name()
                         )),
                     ),
-                    _ => {}
+                    (ty, Some(value)) => {
+                        if let Some(expected) = Ty::from_type(ty) {
+                            self.expect_type(expected, value_ty, value);
+                        }
+                    }
                 }
             }
         }
@@ -250,7 +255,10 @@ impl Checker {
     }
 
     fn var_decl(&mut self, decl: &VarDecl) {
-        self.expr(&decl.init);
+        let init_ty = self.expr(&decl.init);
+        if let Some(expected) = Ty::from_type(decl.ty) {
+            self.expect_type(expected, init_ty, &decl.init);
+        }
         self.declare("variable", &decl.name, decl.ty, decl.name_span);
     }
 
@@ -270,12 +278,93 @@ impl Checker {
     }
 
     fn assign(&mut self, assign: &Assign) {
-        self.use_var(&assign.name, assign.name_span);
-        self.expr(&assign.value);
+        let var_ty = self.use_var(&assign.name, assign.name_span);
+        let value_ty = self.expr(&assign.value);
+        let (Some(var_ty), Some(value_ty)) = (var_ty, value_ty) else {
+            return;
+        };
+        if assign.op == AssignOp::Set {
+            self.expect_type(var_ty, Some(value_ty), &assign.value);
+            return;
+        }
+        let message = format!(
+            "operator '{}' cannot be applied to 'bool'",
+            assign.op.symbol()
+        );
+        if var_ty == Ty::Bool {
+            self.diagnostics.push(
+                Diagnostic::new(message, assign.name_span)
+                    .with_help("a 'bool' variable can only be assigned with '='"),
+            );
+            return;
+        }
+        if value_ty == Ty::Bool {
+            self.diagnostics.push(
+                Diagnostic::new(message, assign.value.span())
+                    .with_help("use 'as uint8' to convert a 'bool' to a number"),
+            );
+            return;
+        }
+        if !matches!(assign.op, AssignOp::Shl | AssignOp::Shr) {
+            self.expect_type(var_ty, Some(value_ty), &assign.value);
+        }
+    }
+
+    fn expect_type(&mut self, expected: Ty, actual: Option<Ty>, expr: &Expr) {
+        let Some(actual) = actual else {
+            return;
+        };
+        match actual {
+            Ty::Lit(value) if expected != Ty::Bool => self.check_fits(value, expected, expr),
+            ty if ty == expected => {}
+            ty => {
+                let help = if expected == Ty::Bool {
+                    "use a comparison like 'x != 0' to get a 'bool'".to_string()
+                } else if ty == Ty::Bool {
+                    format!(
+                        "use 'as {}' to convert a 'bool' to a number",
+                        expected.name()
+                    )
+                } else {
+                    format!("convert with 'as {}'", expected.name())
+                };
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        format!(
+                            "mismatched types: expected '{}', found '{}'",
+                            expected.name(),
+                            ty.name()
+                        ),
+                        expr.span(),
+                    )
+                    .with_help(help),
+                );
+            }
+        }
+    }
+
+    fn expect_bool(&mut self, ty: Option<Ty>, condition: &Expr, keyword: &str) {
+        let Some(ty) = ty else {
+            return;
+        };
+        if ty != Ty::Bool {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!(
+                        "condition of '{}' must be 'bool', found '{}'",
+                        keyword,
+                        ty.name()
+                    ),
+                    condition.span(),
+                )
+                .with_help("compare with '==' or '!=' to get a 'bool'"),
+            );
+        }
     }
 
     fn if_stmt(&mut self, if_stmt: &IfStmt) {
-        self.expr(&if_stmt.condition);
+        let ty = self.expr(&if_stmt.condition);
+        self.expect_bool(ty, &if_stmt.condition, "if");
         self.block(&if_stmt.then_block);
         match &if_stmt.else_branch {
             Some(ElseBranch::Block(block)) => self.block(block),
@@ -490,9 +579,7 @@ impl Checker {
         span: Span,
         as_value: bool,
     ) -> Option<Ty> {
-        for arg in args {
-            self.expr(arg);
-        }
+        let arg_types: Vec<Option<Ty>> = args.iter().map(|arg| self.expr(arg)).collect();
         let Some(signature) = self.signatures.get(name) else {
             self.diagnostics.push(Diagnostic::new(
                 format!("call to undefined function '{}'", name),
@@ -500,9 +587,16 @@ impl Checker {
             ));
             return None;
         };
-        let param_count = signature.param_count;
+        let params = signature.params.clone();
+        let param_count = params.len();
         let return_type = signature.return_type;
-        if args.len() != param_count {
+        if args.len() == param_count {
+            for ((arg, arg_ty), param) in args.iter().zip(arg_types).zip(params) {
+                if let Some(expected) = Ty::from_type(param) {
+                    self.expect_type(expected, arg_ty, arg);
+                }
+            }
+        } else {
             self.diagnostics.push(Diagnostic::new(
                 format!(
                     "function '{}' takes {} {}, but {} {} given",
