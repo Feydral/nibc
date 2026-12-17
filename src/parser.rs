@@ -7,7 +7,7 @@ use crate::lexer::keyword::Keyword;
 use crate::lexer::number::parse_int;
 use crate::lexer::token::{Token, TokenKind};
 use crate::source::diagnostics::Diagnostic;
-use crate::span::Span;
+use crate::source::span::Span;
 
 pub struct Parser<'a> {
     src: &'a str,

@@ -4,7 +4,7 @@ use std::{env, fs};
 
 use nibc::lexer::tokenize;
 use nibc::parser::Parser;
-use nibc::sema;
+use nibc::semantics;
 use nibc::source::SourceFile;
 use nibc::source::diagnostics::{Diagnostic, render};
 
@@ -43,7 +43,7 @@ fn main() {
     let mut parser = Parser::new(&file.text, tokens);
     match parser.parse_program() {
         Ok(program) => {
-            let diagnostics = sema::check(&program);
+            let diagnostics = semantics::check(&program);
             if !diagnostics.is_empty() {
                 report(&file, &diagnostics);
             }

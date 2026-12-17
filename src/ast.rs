@@ -1,4 +1,4 @@
-use crate::span::Span;
+use crate::source::span::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {

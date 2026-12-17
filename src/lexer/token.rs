@@ -1,4 +1,4 @@
-use crate::{lexer::keyword::Keyword, span::Span};
+use crate::{lexer::keyword::Keyword, source::span::Span};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {

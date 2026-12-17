@@ -4,7 +4,7 @@ pub mod number;
 pub mod token;
 
 use crate::source::diagnostics::Diagnostic;
-use crate::span::Span;
+use crate::source::span::Span;
 use cursor::Cursor;
 use number::{IntError, parse_int};
 use token::{Token, TokenKind};

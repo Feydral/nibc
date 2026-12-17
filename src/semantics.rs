@@ -1,12 +1,13 @@
+pub mod flow;
+
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt,
     Type, UnaryOp, VarDecl,
 };
-use crate::flow;
 use crate::source::diagnostics::Diagnostic;
-use crate::span::Span;
+use crate::source::span::Span;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Ty {

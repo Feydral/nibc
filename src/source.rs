@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod span;
 
 pub struct SourceFile {
     pub name: String,

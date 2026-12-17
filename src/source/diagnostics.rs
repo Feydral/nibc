@@ -1,5 +1,5 @@
 use crate::source::SourceFile;
-use crate::span::Span;
+use crate::source::span::Span;
 
 const ERROR: &str = "1;91";
 const HELP: &str = "1;96";
