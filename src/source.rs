@@ -1,3 +1,5 @@
+pub mod diagnostics;
+
 pub struct SourceFile {
     pub name: String,
     pub text: String,

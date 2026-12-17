@@ -3,10 +3,10 @@ use crate::ast::{
     GotoStmt, IfStmt, Label, LoopStmt, Param, Program, ReturnStmt, Stmt, Type, UnaryOp, VarDecl,
     WhileStmt,
 };
-use crate::diagnostics::Diagnostic;
 use crate::lexer::keyword::Keyword;
 use crate::lexer::number::parse_int;
 use crate::lexer::token::{Token, TokenKind};
+use crate::source::diagnostics::Diagnostic;
 use crate::span::Span;
 
 pub struct Parser<'a> {

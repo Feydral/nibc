@@ -3,7 +3,7 @@ pub mod keyword;
 pub mod number;
 pub mod token;
 
-use crate::diagnostics::Diagnostic;
+use crate::source::diagnostics::Diagnostic;
 use crate::span::Span;
 use cursor::Cursor;
 use number::{IntError, parse_int};

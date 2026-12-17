@@ -2,11 +2,11 @@ use std::io::{self, IsTerminal};
 use std::process::exit;
 use std::{env, fs};
 
-use nibc::diagnostics::{Diagnostic, render};
 use nibc::lexer::tokenize;
 use nibc::parser::Parser;
 use nibc::sema;
 use nibc::source::SourceFile;
+use nibc::source::diagnostics::{Diagnostic, render};
 
 fn use_color() -> bool {
     io::stderr().is_terminal() && env::var_os("NO_COLOR").is_none()

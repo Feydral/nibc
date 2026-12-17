@@ -4,8 +4,8 @@ use crate::ast::{
     Assign, AssignOp, BinaryOp, Block, ElseBranch, Expr, ForInit, Function, IfStmt, Program, Stmt,
     Type, UnaryOp, VarDecl,
 };
-use crate::diagnostics::Diagnostic;
 use crate::flow;
+use crate::source::diagnostics::Diagnostic;
 use crate::span::Span;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
