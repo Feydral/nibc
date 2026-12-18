@@ -18,11 +18,11 @@ impl Ty {
         }
     }
 
-    pub(super) fn name(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
-            Ty::Uint8 => "uint8",
-            Ty::Uint16 => "uint16",
-            Ty::Bool => "bool",
+            Ty::Uint8 => Type::Uint8.as_str(),
+            Ty::Uint16 => Type::Uint16.as_str(),
+            Ty::Bool => Type::Bool.as_str(),
             Ty::Lit(_) => "integer",
         }
     }

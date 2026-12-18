@@ -10,6 +10,7 @@ pub use stmt::{
 };
 
 use crate::source::span::Span;
+use crate::text_enum::text_enum;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
@@ -17,22 +18,12 @@ pub struct Program {
     pub main: Block,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Type {
-    Void,
-    Uint8,
-    Uint16,
-    Bool,
-}
-
-impl Type {
-    pub fn name(self) -> &'static str {
-        match self {
-            Type::Void => "void",
-            Type::Uint8 => "uint8",
-            Type::Uint16 => "uint16",
-            Type::Bool => "bool",
-        }
+text_enum! {
+    pub enum Type {
+        Void => "void",
+        Uint8 => "uint8",
+        Uint16 => "uint16",
+        Bool => "bool",
     }
 }
 

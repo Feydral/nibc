@@ -82,7 +82,7 @@ impl Checker {
                     (ty, None) => self.diagnostics.push(
                         Diagnostic::new("missing return value", ret.span).with_help(format!(
                             "this function returns '{}', use 'return <value>;'",
-                            ty.name()
+                            ty.as_str()
                         )),
                     ),
                     (ty, Some(value)) => {
@@ -157,7 +157,7 @@ impl Checker {
                     format!(
                         "condition of '{}' must be 'bool', found '{}'",
                         keyword,
-                        ty.name()
+                        ty.as_str()
                     ),
                     condition.span(),
                 )

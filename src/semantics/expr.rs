@@ -21,7 +21,7 @@ impl Checker {
                     if from != Ty::Bool {
                         self.diagnostics.push(
                             Diagnostic::new(
-                                format!("cannot cast '{}' to 'bool'", from.name()),
+                                format!("cannot cast '{}' to 'bool'", from.as_str()),
                                 *span,
                             )
                             .with_help("use a comparison like 'x != 0' to get a 'bool'"),
@@ -53,7 +53,7 @@ impl Checker {
                             Diagnostic::new(
                                 format!(
                                     "operator '!' needs a 'bool' operand, found '{}'",
-                                    ty.name()
+                                    ty.as_str()
                                 ),
                                 span,
                             )
@@ -109,7 +109,7 @@ impl Checker {
                                 format!(
                                     "operator '{}' needs 'bool' operands, found '{}'",
                                     op.as_str(),
-                                    ty.name()
+                                    ty.as_str()
                                 ),
                                 operand.span(),
                             )
@@ -184,8 +184,8 @@ impl Checker {
                         format!(
                             "mismatched types for '{}': '{}' and '{}'",
                             op.as_str(),
-                            a.name(),
-                            b.name()
+                            a.as_str(),
+                            b.as_str()
                         ),
                         span,
                     )
@@ -203,12 +203,12 @@ impl Checker {
         if value > max {
             self.diagnostics.push(
                 Diagnostic::new(
-                    format!("literal {} does not fit into '{}'", value, ty.name()),
+                    format!("literal {} does not fit into '{}'", value, ty.as_str()),
                     operand.span(),
                 )
                 .with_help(format!(
                     "'{}' holds values from 0 to {}",
-                    ty.name(),
+                    ty.as_str(),
                     max
                 )),
             );
@@ -228,17 +228,17 @@ impl Checker {
                 } else if ty == Ty::Bool {
                     format!(
                         "use 'as {}' to convert a 'bool' to a number",
-                        expected.name()
+                        expected.as_str()
                     )
                 } else {
-                    format!("convert with 'as {}'", expected.name())
+                    format!("convert with 'as {}'", expected.as_str())
                 };
                 self.diagnostics.push(
                     Diagnostic::new(
                         format!(
                             "mismatched types: expected '{}', found '{}'",
-                            expected.name(),
-                            ty.name()
+                            expected.as_str(),
+                            ty.as_str()
                         ),
                         expr.span(),
                     )

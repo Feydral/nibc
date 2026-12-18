@@ -95,24 +95,26 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type(&mut self, allow_void: bool) -> Result<Type, Diagnostic> {
-        match self.peek().kind {
-            TokenKind::Keyword(Keyword::Uint8) => {
+        let ty = match self.peek().kind {
+            TokenKind::Keyword(keyword) => type_from_keyword(keyword),
+            _ => None,
+        };
+        match ty {
+            Some(ty) if allow_void || ty != Type::Void => {
                 self.advance();
-                Ok(Type::Uint8)
-            }
-            TokenKind::Keyword(Keyword::Uint16) => {
-                self.advance();
-                Ok(Type::Uint16)
-            }
-            TokenKind::Keyword(Keyword::Bool) => {
-                self.advance();
-                Ok(Type::Bool)
-            }
-            TokenKind::Keyword(Keyword::Void) if allow_void => {
-                self.advance();
-                Ok(Type::Void)
+                Ok(ty)
             }
             _ => Err(self.unexpected("a type")),
         }
+    }
+}
+
+fn type_from_keyword(keyword: Keyword) -> Option<Type> {
+    match keyword {
+        Keyword::Void => Some(Type::Void),
+        Keyword::Uint8 => Some(Type::Uint8),
+        Keyword::Uint16 => Some(Type::Uint16),
+        Keyword::Bool => Some(Type::Bool),
+        _ => None,
     }
 }
