@@ -1,8 +1,9 @@
-use super::Parser;
-use crate::ast::{BinaryOp, Expr, UnaryOp};
+use crate::ast::expr::Expr;
+use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::number::parse_int;
 use crate::lexer::token::{Token, TokenKind};
+use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -12,31 +13,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_or(&mut self) -> Result<Expr, Diagnostic> {
-        let mut lhs = self.parse_and()?;
-        while self.peek().kind == TokenKind::PipePipe {
-            self.advance();
-            let rhs = self.parse_and()?;
-            lhs = Expr::Binary {
-                op: BinaryOp::Or,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-            };
-        }
-        Ok(lhs)
+        self.parse_binary_level(Self::parse_and, &[(TokenKind::PipePipe, BinaryOp::Or)])
     }
 
     fn parse_and(&mut self) -> Result<Expr, Diagnostic> {
-        let mut lhs = self.parse_equality()?;
-        while self.peek().kind == TokenKind::AmpAmp {
-            self.advance();
-            let rhs = self.parse_equality()?;
-            lhs = Expr::Binary {
-                op: BinaryOp::And,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-            };
-        }
-        Ok(lhs)
+        self.parse_binary_level(Self::parse_equality, &[(TokenKind::AmpAmp, BinaryOp::And)])
     }
 
     fn parse_equality(&mut self) -> Result<Expr, Diagnostic> {
@@ -118,22 +99,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
-        let mut lhs = self.parse_cast()?;
-        loop {
-            let op = match self.peek().kind {
-                TokenKind::Plus => BinaryOp::Add,
-                TokenKind::Minus => BinaryOp::Sub,
-                _ => break,
-            };
-            self.advance();
-            let rhs = self.parse_cast()?;
-            lhs = Expr::Binary {
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-            };
-        }
-        Ok(lhs)
+        self.parse_binary_level(
+            Self::parse_cast,
+            &[
+                (TokenKind::Plus, BinaryOp::Add),
+                (TokenKind::Minus, BinaryOp::Sub),
+            ],
+        )
     }
 
     fn parse_cast(&mut self) -> Result<Expr, Diagnostic> {
@@ -143,10 +115,7 @@ impl<'a> Parser<'a> {
             let ty = self.parse_type(false)?;
             let end = self.tokens[self.pos - 1].span.end;
             expr = Expr::Cast {
-                span: Span {
-                    start: expr.span().start,
-                    end,
-                },
+                span: Span::new(expr.span().start, end),
                 operand: Box::new(expr),
                 ty,
             };
@@ -163,10 +132,7 @@ impl<'a> Parser<'a> {
         };
         self.advance();
         let operand = self.parse_unary()?;
-        let span = Span {
-            start: token.span.start,
-            end: operand.span().end,
-        };
+        let span = token.span.to(operand.span());
         Ok(Expr::Unary {
             op,
             operand: Box::new(operand),
@@ -191,10 +157,7 @@ impl<'a> Parser<'a> {
             name: self.text(name).to_string(),
             name_span: name.span,
             args,
-            span: Span {
-                start: name.span.start,
-                end: close.span.end,
-            },
+            span: name.span.to(close.span),
         })
     }
 

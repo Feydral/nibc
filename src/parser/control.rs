@@ -1,18 +1,18 @@
-use super::Parser;
-use crate::ast::{
-    Block, DoWhileStmt, ElseBranch, Expr, ForInit, ForStmt, IfStmt, LoopStmt, WhileStmt,
-};
+use crate::ast::Block;
+use crate::ast::expr::Expr;
+use crate::ast::stmt::{DoWhileStmt, ElseBranch, ForInit, ForStmt, IfStmt, LoopStmt, WhileStmt};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::token::TokenKind;
+use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
 impl<'a> Parser<'a> {
-    fn parse_condition(&mut self, keyword: &str) -> Result<Expr, Diagnostic> {
+    fn parse_condition(&mut self, keyword: Keyword) -> Result<Expr, Diagnostic> {
         self.expect(TokenKind::LParen, "'('").map_err(|d| {
             d.with_help(format!(
                 "the condition after '{}' must be in parentheses",
-                keyword
+                keyword.as_str()
             ))
         })?;
         let condition = self.parse_expr()?;
@@ -22,7 +22,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_if(&mut self) -> Result<IfStmt, Diagnostic> {
         let start = self.advance();
-        let condition = self.parse_condition("if")?;
+        let condition = self.parse_condition(Keyword::If)?;
         let then_block = self.parse_block()?;
         let mut end = then_block.span.end;
 
@@ -45,25 +45,19 @@ impl<'a> Parser<'a> {
             condition,
             then_block,
             else_branch,
-            span: Span {
-                start: start.span.start,
-                end,
-            },
+            span: Span::new(start.span.start, end),
         })
     }
 
     pub(super) fn parse_while(&mut self) -> Result<WhileStmt, Diagnostic> {
         let start = self.advance();
-        let condition = self.parse_condition("while")?;
+        let condition = self.parse_condition(Keyword::While)?;
         let body = self.parse_loop_body()?;
         let end = body.span.end;
         Ok(WhileStmt {
             condition,
             body,
-            span: Span {
-                start: start.span.start,
-                end,
-            },
+            span: Span::new(start.span.start, end),
         })
     }
 
@@ -72,15 +66,12 @@ impl<'a> Parser<'a> {
         let body = self.parse_loop_body()?;
         self.expect(TokenKind::Keyword(Keyword::While), "'while'")
             .map_err(|d| d.with_help("the body of a 'do' loop must be followed by 'while'"))?;
-        let condition = self.parse_condition("while")?;
+        let condition = self.parse_condition(Keyword::While)?;
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(DoWhileStmt {
             body,
             condition,
-            span: Span {
-                start: start.span.start,
-                end: semi.span.end,
-            },
+            span: start.span.to(semi.span),
         })
     }
 
@@ -109,10 +100,7 @@ impl<'a> Parser<'a> {
             condition,
             step,
             body,
-            span: Span {
-                start: start.span.start,
-                end,
-            },
+            span: Span::new(start.span.start, end),
         })
     }
 
@@ -122,10 +110,7 @@ impl<'a> Parser<'a> {
         let end = body.span.end;
         Ok(LoopStmt {
             body,
-            span: Span {
-                start: start.span.start,
-                end,
-            },
+            span: Span::new(start.span.start, end),
         })
     }
 

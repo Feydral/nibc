@@ -1,7 +1,10 @@
-use super::Parser;
-use crate::ast::{Assign, AssignOp, Block, Expr, GotoStmt, Label, ReturnStmt, Stmt, VarDecl};
+use crate::ast::Block;
+use crate::ast::expr::Expr;
+use crate::ast::ops::AssignOp;
+use crate::ast::stmt::{Assign, GotoStmt, Label, ReturnStmt, Stmt, VarDecl};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::token::TokenKind;
+use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -21,10 +24,7 @@ impl<'a> Parser<'a> {
         let close = self.expect(TokenKind::RBrace, "'}'")?;
         Ok(Block {
             statements,
-            span: Span {
-                start: open.span.start,
-                end: close.span.end,
-            },
+            span: open.span.to(close.span),
         })
     }
 
@@ -39,8 +39,10 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::For) => Ok(Stmt::For(self.parse_for()?)),
             TokenKind::Keyword(Keyword::Loop) => Ok(Stmt::Loop(self.parse_loop()?)),
             TokenKind::LBrace => Ok(Stmt::Block(self.parse_block()?)),
-            TokenKind::Keyword(Keyword::Break) => self.parse_jump("break", Stmt::Break),
-            TokenKind::Keyword(Keyword::Continue) => self.parse_jump("continue", Stmt::Continue),
+            TokenKind::Keyword(Keyword::Break) => self.parse_jump(Keyword::Break, Stmt::Break),
+            TokenKind::Keyword(Keyword::Continue) => {
+                self.parse_jump(Keyword::Continue, Stmt::Continue)
+            }
             TokenKind::Keyword(Keyword::Return) => Ok(Stmt::Return(self.parse_return()?)),
             TokenKind::Keyword(Keyword::Goto) => Ok(Stmt::Goto(self.parse_goto()?)),
             TokenKind::Tick => Ok(Stmt::Label(self.parse_label()?)),
@@ -67,10 +69,7 @@ impl<'a> Parser<'a> {
             name: self.text(name).to_string(),
             name_span: name.span,
             init,
-            span: Span {
-                start: start.span.start,
-                end: semi.span.end,
-            },
+            span: start.span.to(semi.span),
         })
     }
 
@@ -121,20 +120,14 @@ impl<'a> Parser<'a> {
             name_span: name.span,
             op,
             value,
-            span: Span {
-                start: name.span.start,
-                end,
-            },
+            span: Span::new(name.span.start, end),
         })
     }
 
     fn parse_label_name(&mut self) -> Result<(String, Span), Diagnostic> {
         let tick = self.expect(TokenKind::Tick, "a label like 'name")?;
         let name = self.expect(TokenKind::Ident, "a label name")?;
-        let span = Span {
-            start: tick.span.start,
-            end: name.span.end,
-        };
+        let span = tick.span.to(name.span);
         if name.span.start != tick.span.end {
             return Err(Diagnostic::new(
                 "a label name must directly follow the apostrophe",
@@ -156,10 +149,7 @@ impl<'a> Parser<'a> {
         Ok(GotoStmt {
             label,
             label_span,
-            span: Span {
-                start: start.span.start,
-                end: semi.span.end,
-            },
+            span: start.span.to(semi.span),
         })
     }
 
@@ -173,26 +163,23 @@ impl<'a> Parser<'a> {
         let semi = self.expect(TokenKind::Semi, "';'")?;
         Ok(ReturnStmt {
             value,
-            span: Span {
-                start: start.span.start,
-                end: semi.span.end,
-            },
+            span: start.span.to(semi.span),
         })
     }
 
-    fn parse_jump(&mut self, keyword: &str, make: fn(Span) -> Stmt) -> Result<Stmt, Diagnostic> {
+    fn parse_jump(&mut self, keyword: Keyword, make: fn(Span) -> Stmt) -> Result<Stmt, Diagnostic> {
         let start = self.advance();
         if self.loop_depth == 0 {
-            return Err(
-                Diagnostic::new(format!("'{}' outside of a loop", keyword), start.span).with_help(
-                    format!("'{}' can only be used inside 'while' or 'loop'", keyword),
-                ),
-            );
+            return Err(Diagnostic::new(
+                format!("'{}' outside of a loop", keyword.as_str()),
+                start.span,
+            )
+            .with_help(format!(
+                "'{}' can only be used inside 'while', 'do', 'for' or 'loop'",
+                keyword.as_str()
+            )));
         }
         let semi = self.expect(TokenKind::Semi, "';'")?;
-        Ok(make(Span {
-            start: start.span.start,
-            end: semi.span.end,
-        }))
+        Ok(make(start.span.to(semi.span)))
     }
 }

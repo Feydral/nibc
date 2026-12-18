@@ -1,4 +1,6 @@
-use super::{AssignOp, Block, Expr, Type};
+use crate::ast::expr::Expr;
+use crate::ast::ops::AssignOp;
+use crate::ast::{Block, Type};
 use crate::source::span::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

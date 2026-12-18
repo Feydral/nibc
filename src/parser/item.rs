@@ -1,6 +1,6 @@
-use super::Parser;
 use crate::ast::{Function, Param};
 use crate::lexer::token::TokenKind;
+use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -29,10 +29,7 @@ impl<'a> Parser<'a> {
             name_span: name.span,
             params,
             body,
-            span: Span {
-                start: start.span.start,
-                end,
-            },
+            span: Span::new(start.span.start, end),
         })
     }
 
@@ -44,10 +41,7 @@ impl<'a> Parser<'a> {
             ty,
             name: self.text(name).to_string(),
             name_span: name.span,
-            span: Span {
-                start: start.span.start,
-                end: name.span.end,
-            },
+            span: start.span.to(name.span),
         })
     }
 }

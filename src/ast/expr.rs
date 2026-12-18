@@ -1,4 +1,5 @@
-use super::{BinaryOp, Type, UnaryOp};
+use crate::ast::Type;
+use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::source::span::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,10 +48,7 @@ impl Expr {
             | Expr::Unary { span, .. }
             | Expr::Cast { span, .. }
             | Expr::Call { span, .. } => *span,
-            Expr::Binary { lhs, rhs, .. } => Span {
-                start: lhs.span().start,
-                end: rhs.span().end,
-            },
+            Expr::Binary { lhs, rhs, .. } => lhs.span().to(rhs.span()),
         }
     }
 }

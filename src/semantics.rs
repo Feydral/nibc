@@ -79,10 +79,7 @@ impl Checker {
                         "function '{}' can reach its end without returning a value",
                         function.name
                     ),
-                    Span {
-                        start: end - 1,
-                        end,
-                    },
+                    Span::new(end - 1, end),
                 )
                 .with_help("make sure every path ends with 'return <value>;'"),
             );

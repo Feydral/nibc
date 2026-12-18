@@ -1,8 +1,11 @@
-use super::Checker;
-use super::ty::Ty;
+use crate::semantics::Checker;
+use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
-use crate::ast::{Assign, AssignOp, Block, ElseBranch, Expr, ForInit, IfStmt, Stmt, Type, VarDecl};
+use crate::ast::expr::Expr;
+use crate::ast::ops::AssignOp;
+use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
+use crate::ast::{Block, Type};
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {

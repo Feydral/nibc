@@ -1,5 +1,3 @@
-use crate::text_enum::text_enum;
-
 text_enum! {
     pub enum AssignOp {
         Set => "=",

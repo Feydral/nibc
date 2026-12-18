@@ -1,16 +1,9 @@
-mod expr;
-mod ops;
-mod stmt;
+pub mod expr;
+pub mod ops;
+pub mod stmt;
 
-pub use expr::Expr;
-pub use ops::{AssignOp, BinaryOp, UnaryOp};
-pub use stmt::{
-    Assign, DoWhileStmt, ElseBranch, ForInit, ForStmt, GotoStmt, IfStmt, Label, LoopStmt,
-    ReturnStmt, Stmt, VarDecl, WhileStmt,
-};
-
+use crate::ast::stmt::Stmt;
 use crate::source::span::Span;
-use crate::text_enum::text_enum;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {

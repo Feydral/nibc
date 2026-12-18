@@ -50,10 +50,7 @@ impl<'a> Lexer<'a> {
         };
         Token {
             kind,
-            span: Span {
-                start,
-                end: self.cursor.pos(),
-            },
+            span: Span::new(start, self.cursor.pos()),
         }
     }
 
@@ -173,10 +170,7 @@ impl<'a> Lexer<'a> {
             }
             c if c.is_ascii_digit() => self.number(c, start),
             _ => {
-                let span = Span {
-                    start,
-                    end: self.cursor.pos(),
-                };
+                let span = Span::new(start, self.cursor.pos());
                 let mut diagnostic = Diagnostic::new(format!("unknown character '{}'", c), span);
                 if c == '/' {
                     diagnostic = diagnostic
@@ -196,10 +190,7 @@ impl<'a> Lexer<'a> {
         } else {
             self.cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
         }
-        let span = Span {
-            start,
-            end: self.cursor.pos(),
-        };
+        let span = Span::new(start, self.cursor.pos());
         let text = self.cursor.slice_from(start);
         match parse_int(text) {
             Ok(_) => {}

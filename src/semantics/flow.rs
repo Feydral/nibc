@@ -1,4 +1,5 @@
-use crate::ast::{Block, ElseBranch, IfStmt, Stmt};
+use crate::ast::Block;
+use crate::ast::stmt::{ElseBranch, IfStmt, Stmt};
 
 #[derive(Clone, Copy)]
 struct Flow {

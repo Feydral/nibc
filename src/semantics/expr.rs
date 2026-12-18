@@ -1,6 +1,8 @@
-use super::Checker;
-use super::ty::Ty;
-use crate::ast::{BinaryOp, Expr, Type, UnaryOp};
+use crate::ast::Type;
+use crate::ast::expr::Expr;
+use crate::ast::ops::{BinaryOp, UnaryOp};
+use crate::semantics::Checker;
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -175,10 +177,7 @@ impl Checker {
             }
             (a, b) if a == b => Some(a),
             (a, b) => {
-                let span = Span {
-                    start: lhs.span().start,
-                    end: rhs.span().end,
-                };
+                let span = lhs.span().to(rhs.span());
                 self.diagnostics.push(
                     Diagnostic::new(
                         format!(

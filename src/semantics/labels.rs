@@ -1,5 +1,6 @@
-use super::Checker;
-use crate::ast::{Block, ElseBranch, IfStmt, Stmt};
+use crate::ast::Block;
+use crate::ast::stmt::{ElseBranch, IfStmt, Stmt};
+use crate::semantics::Checker;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
