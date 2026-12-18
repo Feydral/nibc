@@ -2,6 +2,7 @@ mod expr;
 pub mod flow;
 mod labels;
 mod stmt;
+mod structs;
 mod ty;
 
 use std::collections::{HashMap, HashSet};
@@ -31,6 +32,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         return_type: Type::Void,
         diagnostics: Vec::new(),
     };
+    checker.structs(&program.structs);
     checker.scopes.push(HashMap::new());
     for item in &program.statics {
         checker.declare("static", &item.name, item.ty, item.name_span);

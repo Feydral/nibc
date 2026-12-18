@@ -1,4 +1,4 @@
-use crate::ast::{Function, Param, Static};
+use crate::ast::{Field, Function, Param, Static, Struct};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
@@ -30,6 +30,39 @@ impl<'a> Parser<'a> {
             params,
             body,
             span: Span::new(start.span.start, end),
+        })
+    }
+
+    pub(super) fn parse_struct(&mut self) -> Result<Struct, Diagnostic> {
+        let start = self.advance();
+        let name = self.expect(TokenKind::Ident, "a struct name")?;
+        self.expect(TokenKind::LBrace, "'{'")?;
+        let mut fields = Vec::new();
+        while self.peek().kind != TokenKind::RBrace {
+            fields.push(self.parse_field()?);
+            if self.peek().kind != TokenKind::Comma {
+                break;
+            }
+            self.advance();
+        }
+        let close = self.expect(TokenKind::RBrace, "',' or '}'")?;
+        Ok(Struct {
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            fields,
+            span: start.span.to(close.span),
+        })
+    }
+
+    fn parse_field(&mut self) -> Result<Field, Diagnostic> {
+        let start = self.peek();
+        let ty = self.parse_type(false)?;
+        let name = self.expect(TokenKind::Ident, "a field name")?;
+        Ok(Field {
+            ty,
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            span: start.span.to(name.span),
         })
     }
 

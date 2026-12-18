@@ -7,6 +7,7 @@ use crate::source::span::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
+    pub structs: Vec<Struct>,
     pub statics: Vec<Static>,
     pub functions: Vec<Function>,
     pub main: Block,
@@ -19,6 +20,22 @@ text_enum! {
         Uint16 => "uint16",
         Bool => "bool",
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Struct {
+    pub name: String,
+    pub name_span: Span,
+    pub fields: Vec<Field>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub ty: Type,
+    pub name: String,
+    pub name_span: Span,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
