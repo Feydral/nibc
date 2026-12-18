@@ -75,8 +75,9 @@ impl<'a> Parser<'a> {
     }
 
     fn is_assign_start(&self) -> bool {
-        let next = self.tokens[self.pos + 1].kind;
-        assign_op(next).is_some() || matches!(next, TokenKind::PlusPlus | TokenKind::MinusMinus)
+        let next = self.tokens[self.pos + 1];
+        AssignOp::from_text(self.text(next)).is_some()
+            || matches!(next.kind, TokenKind::PlusPlus | TokenKind::MinusMinus)
     }
 
     fn parse_expr_stmt(&mut self) -> Result<Stmt, Diagnostic> {
@@ -95,7 +96,7 @@ impl<'a> Parser<'a> {
     pub(super) fn parse_assign_without_semi(&mut self) -> Result<Assign, Diagnostic> {
         let name = self.advance();
         let op_token = self.peek();
-        let (op, value, end) = if let Some(op) = assign_op(op_token.kind) {
+        let (op, value, end) = if let Some(op) = AssignOp::from_text(self.text(op_token)) {
             self.advance();
             let value = self.parse_expr()?;
             let end = value.span().end;
@@ -194,19 +195,4 @@ impl<'a> Parser<'a> {
             end: semi.span.end,
         }))
     }
-}
-
-fn assign_op(kind: TokenKind) -> Option<AssignOp> {
-    let op = match kind {
-        TokenKind::Eq => AssignOp::Set,
-        TokenKind::PlusEq => AssignOp::Add,
-        TokenKind::MinusEq => AssignOp::Sub,
-        TokenKind::AmpEq => AssignOp::BitAnd,
-        TokenKind::PipeEq => AssignOp::BitOr,
-        TokenKind::CaretEq => AssignOp::BitXor,
-        TokenKind::ShlEq => AssignOp::Shl,
-        TokenKind::ShrEq => AssignOp::Shr,
-        _ => return None,
-    };
-    Some(op)
 }

@@ -6,6 +6,7 @@ pub mod token;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 use cursor::Cursor;
+use keyword::Keyword;
 use number::{IntError, parse_int};
 use token::{Token, TokenKind};
 
@@ -166,7 +167,9 @@ impl<'a> Lexer<'a> {
             c if c.is_ascii_alphabetic() || c == '_' => {
                 self.cursor
                     .eat_while(|c| c.is_ascii_alphanumeric() || c == '_');
-                TokenKind::keyword(self.cursor.slice_from(start)).unwrap_or(TokenKind::Ident)
+                Keyword::from_text(self.cursor.slice_from(start))
+                    .map(TokenKind::Keyword)
+                    .unwrap_or(TokenKind::Ident)
             }
             c if c.is_ascii_digit() => self.number(c, start),
             _ => {
