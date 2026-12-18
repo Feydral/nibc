@@ -115,7 +115,7 @@ impl Checker {
         }
         let message = format!(
             "operator '{}' cannot be applied to 'bool'",
-            assign.op.symbol()
+            assign.op.as_str()
         );
         if var_ty == Ty::Bool {
             self.diagnostics.push(

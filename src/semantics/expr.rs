@@ -108,7 +108,7 @@ impl Checker {
                             Diagnostic::new(
                                 format!(
                                     "operator '{}' needs 'bool' operands, found '{}'",
-                                    op.symbol(),
+                                    op.as_str(),
                                     ty.name()
                                 ),
                                 operand.span(),
@@ -150,7 +150,7 @@ impl Checker {
                 ok = false;
                 self.diagnostics.push(
                     Diagnostic::new(
-                        format!("operator '{}' cannot be applied to 'bool'", op.symbol()),
+                        format!("operator '{}' cannot be applied to 'bool'", op.as_str()),
                         operand.span(),
                     )
                     .with_help("use 'as uint8' to convert a 'bool' to a number"),
@@ -183,7 +183,7 @@ impl Checker {
                     Diagnostic::new(
                         format!(
                             "mismatched types for '{}': '{}' and '{}'",
-                            op.symbol(),
+                            op.as_str(),
                             a.name(),
                             b.name()
                         ),
