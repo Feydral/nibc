@@ -1,0 +1,22 @@
+static uint8 frameCounter;
+static uint16 total;
+static bool running;
+
+uint8 next() {
+    frameCounter++;
+    return frameCounter;
+}
+
+void shadow() {
+    uint8 frameCounter = 5;
+    frameCounter++;
+}
+
+main {
+    total += 300;
+    running = true;
+    uint8 n = next();
+    if (running) {
+        frameCounter = n;
+    }
+}

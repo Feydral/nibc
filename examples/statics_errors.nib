@@ -1,0 +1,9 @@
+static uint8 a;
+static uint16 a;
+static bool flag;
+
+main {
+    a = 300;
+    flag += 1;
+    missing = 1;
+}

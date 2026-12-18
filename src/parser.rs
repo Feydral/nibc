@@ -63,6 +63,7 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse_program(&mut self) -> Result<Program, Diagnostic> {
+        let mut statics = Vec::new();
         let mut functions = Vec::new();
         let mut main = None;
         loop {
@@ -79,19 +80,26 @@ impl<'a> Parser<'a> {
                     }
                     main = Some(block);
                 }
+                TokenKind::Keyword(Keyword::Static) => {
+                    statics.push(self.parse_static()?);
+                }
                 TokenKind::Keyword(
                     Keyword::Void | Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool,
                 ) => {
                     functions.push(self.parse_function()?);
                 }
-                _ => return Err(self.unexpected("a function or 'main'")),
+                _ => return Err(self.unexpected("a static, a function or 'main'")),
             }
         }
         let Some(main) = main else {
             return Err(Diagnostic::new("program has no 'main'", self.peek().span)
                 .with_help("add a 'main { ... }' block"));
         };
-        Ok(Program { functions, main })
+        Ok(Program {
+            statics,
+            functions,
+            main,
+        })
     }
 
     fn parse_type(&mut self, allow_void: bool) -> Result<Type, Diagnostic> {

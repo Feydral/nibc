@@ -31,6 +31,10 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         return_type: Type::Void,
         diagnostics: Vec::new(),
     };
+    checker.scopes.push(HashMap::new());
+    for item in &program.statics {
+        checker.declare("static", &item.name, item.ty, item.name_span);
+    }
     for function in &program.functions {
         if checker.signatures.contains_key(&function.name) {
             checker.diagnostics.push(

@@ -1,4 +1,4 @@
-use crate::ast::{Function, Param};
+use crate::ast::{Function, Param, Static};
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
@@ -30,6 +30,21 @@ impl<'a> Parser<'a> {
             params,
             body,
             span: Span::new(start.span.start, end),
+        })
+    }
+
+    pub(super) fn parse_static(&mut self) -> Result<Static, Diagnostic> {
+        let start = self.advance();
+        let ty = self.parse_type(false)?;
+        let name = self.expect(TokenKind::Ident, "a static name")?;
+        let semi = self.expect(TokenKind::Semi, "';'").map_err(|d| {
+            d.with_help("statics are zero-initialized and cannot have an initial value")
+        })?;
+        Ok(Static {
+            ty,
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            span: start.span.to(semi.span),
         })
     }
 
