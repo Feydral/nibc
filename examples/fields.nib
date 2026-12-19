@@ -1,0 +1,50 @@
+struct Vec2 {
+    uint8 x,
+    uint8 y,
+}
+
+struct Player {
+    Vec2 pos,
+    uint8 health,
+    bool alive,
+}
+
+struct World {
+    Player player,
+    uint16 ticks,
+}
+
+static Player player;
+static World world;
+
+uint8 getX(Vec2 v) {
+    return v.x;
+}
+
+Vec2 getPos() {
+    return world.player.pos;
+}
+
+main {
+    player.health = 100;
+    player.health += 5;
+    player.health++;
+    player.alive = player.health > 0;
+    player.pos.x = player.pos.y + 1;
+    world.player.pos.x <<= 1;
+    world.ticks += player.health as uint16;
+    world.player = player;
+    player.pos = world.player.pos;
+
+    Vec2 p = world.player.pos;
+    uint8 x = getPos().x;
+    uint8 sum = getX(player.pos) + p.y;
+    if (player.alive && world.player.pos.x == 3) {
+        player.health = 0;
+    }
+    for (player.pos.y = 0; player.pos.y < 10; player.pos.y++) {
+        continue;
+    }
+    bool dead = !player.alive;
+    uint8 inverted = ~player.health;
+}

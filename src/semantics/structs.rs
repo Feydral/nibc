@@ -4,10 +4,16 @@ use crate::ast::Struct;
 use crate::semantics::Checker;
 use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
+use crate::source::span::Span;
 
 pub(super) struct StructInfo {
     pub(super) name: String,
-    pub(super) fields: Vec<Option<Ty>>,
+    pub(super) fields: Vec<FieldInfo>,
+}
+
+pub(super) struct FieldInfo {
+    pub(super) name: String,
+    pub(super) ty: Option<Ty>,
 }
 
 impl Checker {
@@ -82,14 +88,17 @@ impl Checker {
                     .with_help("use a different name"),
                 );
             }
-            types.push(self.resolve_type(&field.ty));
+            types.push(FieldInfo {
+                name: field.name.clone(),
+                ty: self.resolve_type(&field.ty),
+            });
         }
         self.structs[id].fields = types;
     }
 
     fn contains(&self, from: usize, target: usize, seen: &mut Vec<bool>) -> bool {
         for field in &self.structs[from].fields {
-            let Some(Ty::Struct(next)) = *field else {
+            let Some(Ty::Struct(next)) = field.ty else {
                 continue;
             };
             if next == target {
@@ -103,5 +112,35 @@ impl Checker {
             }
         }
         false
+    }
+
+    pub(super) fn field_type(
+        &mut self,
+        base: Option<Ty>,
+        name: &str,
+        name_span: Span,
+        span: Span,
+    ) -> Option<Ty> {
+        let base = base?;
+        let Ty::Struct(id) = base else {
+            let message = format!("cannot access field '{}' on '{}'", name, self.ty_name(base));
+            self.diagnostics
+                .push(Diagnostic::new(message, span).with_help("only structs have fields"));
+            return None;
+        };
+        let info = &self.structs[id];
+        if let Some(field) = info.fields.iter().find(|field| field.name == name) {
+            return field.ty;
+        }
+        let message = format!("struct '{}' has no field '{}'", info.name, name);
+        let names: Vec<&str> = info
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect();
+        let help = format!("available fields: {}", names.join(", "));
+        self.diagnostics
+            .push(Diagnostic::new(message, name_span).with_help(help));
+        None
     }
 }

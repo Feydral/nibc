@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
-use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
+use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Place, Stmt, VarDecl};
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -108,8 +108,18 @@ impl Checker {
         self.declare("variable", &decl.name, ty, decl.name_span);
     }
 
+    fn place(&mut self, place: &Place) -> Option<Ty> {
+        let mut ty = self.use_var(&place.name, place.name_span);
+        let mut span = place.name_span;
+        for member in &place.members {
+            span = span.to(member.span);
+            ty = self.field_type(ty, &member.name, member.span, span);
+        }
+        ty
+    }
+
     fn assign(&mut self, assign: &Assign) {
-        let var_ty = self.use_var(&assign.name, assign.name_span);
+        let var_ty = self.place(&assign.target);
         let value_ty = self.expr(&assign.value);
         let (Some(var_ty), Some(value_ty)) = (var_ty, value_ty) else {
             return;
@@ -120,7 +130,7 @@ impl Checker {
         }
         if var_ty.is_struct() || value_ty.is_struct() {
             let (ty, span) = if var_ty.is_struct() {
-                (var_ty, assign.name_span)
+                (var_ty, assign.target.span)
             } else {
                 (value_ty, assign.value.span())
             };
@@ -140,7 +150,7 @@ impl Checker {
         );
         if var_ty == Ty::Bool {
             self.diagnostics.push(
-                Diagnostic::new(message, assign.name_span)
+                Diagnostic::new(message, assign.target.span)
                     .with_help("a 'bool' variable can only be assigned with '='"),
             );
             return;

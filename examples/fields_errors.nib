@@ -1,0 +1,25 @@
+struct Vec2 { uint8 x, uint8 y }
+struct Player { Vec2 pos, uint8 health, bool alive, Missing m }
+
+static Player player;
+static uint8 plain;
+
+main {
+    uint8 a = player.z;
+    player.z = 1;
+    player.pos.z = 1;
+    uint8 b = plain.x;
+    plain.x = 1;
+    uint8 c = (1 + 2).x;
+    uint8 d = player.pos;
+    player.health = player.pos;
+    player.health = 300;
+    player.alive += true;
+    player.pos += 1;
+    uint8 e = missing.x;
+    missing.x = 1;
+    player.health = true;
+    uint8 f = player.m.x;
+    bool g = player.pos == player.pos;
+    uint16 h = player.health + 1;
+}

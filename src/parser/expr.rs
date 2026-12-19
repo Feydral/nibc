@@ -128,7 +128,7 @@ impl<'a> Parser<'a> {
         let op = match token.kind {
             TokenKind::Bang => UnaryOp::Not,
             TokenKind::Tilde => UnaryOp::BitNot,
-            _ => return self.parse_primary(),
+            _ => return self.parse_postfix(),
         };
         self.advance();
         let operand = self.parse_unary()?;
@@ -138,6 +138,21 @@ impl<'a> Parser<'a> {
             operand: Box::new(operand),
             span,
         })
+    }
+
+    fn parse_postfix(&mut self) -> Result<Expr, Diagnostic> {
+        let mut expr = self.parse_primary()?;
+        while self.peek().kind == TokenKind::Dot {
+            self.advance();
+            let name = self.expect(TokenKind::Ident, "a field name")?;
+            expr = Expr::Field {
+                span: expr.span().to(name.span),
+                base: Box::new(expr),
+                name: self.text(name).to_string(),
+                name_span: name.span,
+            };
+        }
+        Ok(expr)
     }
 
     fn parse_call(&mut self, name: Token) -> Result<Expr, Diagnostic> {

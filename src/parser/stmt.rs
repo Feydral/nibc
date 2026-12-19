@@ -1,7 +1,7 @@
 use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
-use crate::ast::stmt::{Assign, GotoStmt, Label, ReturnStmt, Stmt, VarDecl};
+use crate::ast::stmt::{Assign, GotoStmt, Label, Member, Place, ReturnStmt, Stmt, VarDecl};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
@@ -72,9 +72,36 @@ impl<'a> Parser<'a> {
     }
 
     fn is_assign_start(&self) -> bool {
-        let next = self.tokens[self.pos + 1];
+        let mut pos = self.pos + 1;
+        while self.tokens[pos].kind == TokenKind::Dot
+            && self.tokens[pos + 1].kind == TokenKind::Ident
+        {
+            pos += 2;
+        }
+        let next = self.tokens[pos];
         AssignOp::from_text(self.text(next)).is_some()
             || matches!(next.kind, TokenKind::PlusPlus | TokenKind::MinusMinus)
+    }
+
+    fn parse_place(&mut self) -> Result<Place, Diagnostic> {
+        let name = self.advance();
+        let mut members = Vec::new();
+        let mut span = name.span;
+        while self.peek().kind == TokenKind::Dot {
+            self.advance();
+            let member = self.expect(TokenKind::Ident, "a field name")?;
+            members.push(Member {
+                name: self.text(member).to_string(),
+                span: member.span,
+            });
+            span = name.span.to(member.span);
+        }
+        Ok(Place {
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            members,
+            span,
+        })
     }
 
     fn parse_expr_stmt(&mut self) -> Result<Stmt, Diagnostic> {
@@ -91,7 +118,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn parse_assign_without_semi(&mut self) -> Result<Assign, Diagnostic> {
-        let name = self.advance();
+        let target = self.parse_place()?;
         let op_token = self.peek();
         let (op, value, end) = if let Some(op) = AssignOp::from_text(self.text(op_token)) {
             self.advance();
@@ -114,11 +141,10 @@ impl<'a> Parser<'a> {
             return Err(self.unexpected("an assignment operator, '++' or '--'"));
         };
         Ok(Assign {
-            name: self.text(name).to_string(),
-            name_span: name.span,
             op,
             value,
-            span: Span::new(name.span.start, end),
+            span: Span::new(target.span.start, end),
+            target,
         })
     }
 

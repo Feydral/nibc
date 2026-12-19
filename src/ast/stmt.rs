@@ -51,10 +51,23 @@ pub struct VarDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assign {
-    pub name: String,
-    pub name_span: Span,
+    pub target: Place,
     pub op: AssignOp,
     pub value: Expr,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub name: String,
+    pub name_span: Span,
+    pub members: Vec<Member>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
     pub span: Span,
 }
 

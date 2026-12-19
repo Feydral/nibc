@@ -55,6 +55,15 @@ impl Checker {
                 args,
                 span,
             } => self.call(name, *name_span, args, *span, true),
+            Expr::Field {
+                base,
+                name,
+                name_span,
+                span,
+            } => {
+                let base_ty = self.expr(base);
+                self.field_type(base_ty, name, *name_span, *span)
+            }
         }
     }
 

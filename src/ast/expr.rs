@@ -37,6 +37,12 @@ pub enum Expr {
         args: Vec<Expr>,
         span: Span,
     },
+    Field {
+        base: Box<Expr>,
+        name: String,
+        name_span: Span,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -47,7 +53,8 @@ impl Expr {
             | Expr::Var { span, .. }
             | Expr::Unary { span, .. }
             | Expr::Cast { span, .. }
-            | Expr::Call { span, .. } => *span,
+            | Expr::Call { span, .. }
+            | Expr::Field { span, .. } => *span,
             Expr::Binary { lhs, rhs, .. } => lhs.span().to(rhs.span()),
         }
     }
