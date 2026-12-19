@@ -2,10 +2,10 @@ use crate::semantics::Checker;
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
+use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
-use crate::ast::{Block, Type};
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -76,22 +76,23 @@ impl Checker {
             }
             Stmt::Return(ret) => {
                 let value_ty = ret.value.as_ref().and_then(|value| self.expr(value));
-                match (self.return_type, &ret.value) {
-                    (Type::Void, Some(_)) => self.diagnostics.push(
+                match (self.returns_void, self.return_type, &ret.value) {
+                    (true, _, Some(_)) => self.diagnostics.push(
                         Diagnostic::new("cannot return a value from a 'void' function", ret.span)
                             .with_help("use 'return;' or change the return type to 'uint8'"),
                     ),
-                    (Type::Void, None) => {}
-                    (ty, None) => self.diagnostics.push(
-                        Diagnostic::new("missing return value", ret.span).with_help(format!(
+                    (true, _, None) | (false, None, _) => {}
+                    (false, Some(ty), None) => {
+                        let help = format!(
                             "this function returns '{}', use 'return <value>;'",
-                            ty.as_str()
-                        )),
-                    ),
-                    (ty, Some(value)) => {
-                        if let Some(expected) = Ty::from_type(ty) {
-                            self.expect_type(expected, value_ty, value);
-                        }
+                            self.ty_name(ty)
+                        );
+                        self.diagnostics.push(
+                            Diagnostic::new("missing return value", ret.span).with_help(help),
+                        );
+                    }
+                    (false, Some(expected), Some(value)) => {
+                        self.expect_type(expected, value_ty, value);
                     }
                 }
             }
@@ -100,10 +101,11 @@ impl Checker {
 
     fn var_decl(&mut self, decl: &VarDecl) {
         let init_ty = self.expr(&decl.init);
-        if let Some(expected) = Ty::from_type(decl.ty) {
+        let ty = self.resolve_type(&decl.ty);
+        if let Some(expected) = ty {
             self.expect_type(expected, init_ty, &decl.init);
         }
-        self.declare("variable", &decl.name, decl.ty, decl.name_span);
+        self.declare("variable", &decl.name, ty, decl.name_span);
     }
 
     fn assign(&mut self, assign: &Assign) {
@@ -114,6 +116,22 @@ impl Checker {
         };
         if assign.op == AssignOp::Set {
             self.expect_type(var_ty, Some(value_ty), &assign.value);
+            return;
+        }
+        if var_ty.is_struct() || value_ty.is_struct() {
+            let (ty, span) = if var_ty.is_struct() {
+                (var_ty, assign.name_span)
+            } else {
+                (value_ty, assign.value.span())
+            };
+            let message = format!(
+                "operator '{}' cannot be applied to '{}'",
+                assign.op.as_str(),
+                self.ty_name(ty)
+            );
+            self.diagnostics.push(
+                Diagnostic::new(message, span).with_help("a struct can only be assigned with '='"),
+            );
             return;
         }
         let message = format!(
@@ -160,7 +178,7 @@ impl Checker {
                     format!(
                         "condition of '{}' must be 'bool', found '{}'",
                         keyword,
-                        ty.as_str()
+                        self.ty_name(ty)
                     ),
                     condition.span(),
                 )

@@ -1,4 +1,3 @@
-use crate::ast::Type;
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::semantics::Checker;
@@ -18,19 +17,32 @@ impl Checker {
             }
             Expr::Cast { operand, ty, span } => {
                 let operand_ty = self.expr(operand);
-                let target = Ty::from_type(*ty);
-                if let (Some(Ty::Bool), Some(from)) = (target, operand_ty) {
-                    if from != Ty::Bool {
-                        self.diagnostics.push(
-                            Diagnostic::new(
-                                format!("cannot cast '{}' to 'bool'", from.as_str()),
-                                *span,
-                            )
-                            .with_help("use a comparison like 'x != 0' to get a 'bool'"),
-                        );
-                    }
+                let target = self.resolve_type(ty);
+                let (Some(target), Some(from)) = (target, operand_ty) else {
+                    return target;
+                };
+                if target.is_struct() || from.is_struct() {
+                    let message = format!(
+                        "cannot cast '{}' to '{}'",
+                        self.ty_name(from),
+                        self.ty_name(target)
+                    );
+                    self.diagnostics.push(
+                        Diagnostic::new(message, *span)
+                            .with_help("structs cannot be converted with 'as'"),
+                    );
+                    return None;
                 }
-                target
+                if target == Ty::Bool && from != Ty::Bool {
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            format!("cannot cast '{}' to 'bool'", from.as_str()),
+                            *span,
+                        )
+                        .with_help("use a comparison like 'x != 0' to get a 'bool'"),
+                    );
+                }
+                Some(target)
             }
             Expr::Binary { op, lhs, rhs } => {
                 let lhs_ty = self.expr(lhs);
@@ -51,12 +63,10 @@ impl Checker {
             UnaryOp::Not => {
                 if let Some(ty) = operand {
                     if ty != Ty::Bool {
+                        let name = self.ty_name(ty);
                         self.diagnostics.push(
                             Diagnostic::new(
-                                format!(
-                                    "operator '!' needs a 'bool' operand, found '{}'",
-                                    ty.as_str()
-                                ),
+                                format!("operator '!' needs a 'bool' operand, found '{}'", name),
                                 span,
                             )
                             .with_help("use '~' for the bitwise complement of a number"),
@@ -70,6 +80,17 @@ impl Checker {
                     self.diagnostics.push(
                         Diagnostic::new("operator '~' cannot be applied to 'bool'", span)
                             .with_help("use '!' to negate a 'bool'"),
+                    );
+                    None
+                }
+                Ty::Struct(id) => {
+                    let message = format!(
+                        "operator '~' cannot be applied to '{}'",
+                        self.structs[id].name
+                    );
+                    self.diagnostics.push(
+                        Diagnostic::new(message, span)
+                            .with_help("a struct has no numeric value, use its fields instead"),
                     );
                     None
                 }
@@ -106,12 +127,13 @@ impl Checker {
             BinaryOp::And | BinaryOp::Or => {
                 for (ty, operand) in [(l, lhs), (r, rhs)] {
                     if ty != Ty::Bool {
+                        let name = self.ty_name(ty);
                         self.diagnostics.push(
                             Diagnostic::new(
                                 format!(
                                     "operator '{}' needs 'bool' operands, found '{}'",
                                     op.as_str(),
-                                    ty.as_str()
+                                    name
                                 ),
                                 operand.span(),
                             )
@@ -122,6 +144,22 @@ impl Checker {
                 Some(Ty::Bool)
             }
             BinaryOp::Eq | BinaryOp::Ne => {
+                if l.is_struct() || r.is_struct() {
+                    for (ty, operand) in [(l, lhs), (r, rhs)] {
+                        if ty.is_struct() {
+                            let message = format!(
+                                "operator '{}' cannot be applied to '{}'",
+                                op.as_str(),
+                                self.ty_name(ty)
+                            );
+                            self.diagnostics.push(
+                                Diagnostic::new(message, operand.span())
+                                    .with_help("compare the fields one by one instead"),
+                            );
+                        }
+                    }
+                    return Some(Ty::Bool);
+                }
                 self.unify(op, (l, lhs), (r, rhs));
                 Some(Ty::Bool)
             }
@@ -148,15 +186,20 @@ impl Checker {
     fn require_numbers(&mut self, op: BinaryOp, operands: [(Ty, &Expr); 2]) -> bool {
         let mut ok = true;
         for (ty, operand) in operands {
-            if ty == Ty::Bool {
+            if ty == Ty::Bool || ty.is_struct() {
                 ok = false;
-                self.diagnostics.push(
-                    Diagnostic::new(
-                        format!("operator '{}' cannot be applied to 'bool'", op.as_str()),
-                        operand.span(),
-                    )
-                    .with_help("use 'as uint8' to convert a 'bool' to a number"),
+                let message = format!(
+                    "operator '{}' cannot be applied to '{}'",
+                    op.as_str(),
+                    self.ty_name(ty)
                 );
+                let help = if ty.is_struct() {
+                    "a struct has no numeric value, use its fields instead"
+                } else {
+                    "use 'as uint8' to convert a 'bool' to a number"
+                };
+                self.diagnostics
+                    .push(Diagnostic::new(message, operand.span()).with_help(help));
             }
         }
         ok
@@ -219,10 +262,15 @@ impl Checker {
             return;
         };
         match actual {
-            Ty::Lit(value) if expected != Ty::Bool => self.check_fits(value, expected, expr),
+            Ty::Lit(value) if expected != Ty::Bool && !expected.is_struct() => {
+                self.check_fits(value, expected, expr)
+            }
             ty if ty == expected => {}
             ty => {
-                let help = if expected == Ty::Bool {
+                let help = if expected.is_struct() || ty.is_struct() {
+                    "structs cannot be converted, only a struct of the same type can be assigned"
+                        .to_string()
+                } else if expected == Ty::Bool {
                     "use a comparison like 'x != 0' to get a 'bool'".to_string()
                 } else if ty == Ty::Bool {
                     format!(
@@ -232,17 +280,13 @@ impl Checker {
                 } else {
                     format!("convert with 'as {}'", expected.as_str())
                 };
-                self.diagnostics.push(
-                    Diagnostic::new(
-                        format!(
-                            "mismatched types: expected '{}', found '{}'",
-                            expected.as_str(),
-                            ty.as_str()
-                        ),
-                        expr.span(),
-                    )
-                    .with_help(help),
+                let message = format!(
+                    "mismatched types: expected '{}', found '{}'",
+                    self.ty_name(expected),
+                    self.ty_name(ty)
                 );
+                self.diagnostics
+                    .push(Diagnostic::new(message, expr.span()).with_help(help));
             }
         }
     }
@@ -266,9 +310,10 @@ impl Checker {
         let params = signature.params.clone();
         let param_count = params.len();
         let return_type = signature.return_type;
+        let returns_void = signature.returns_void;
         if args.len() == param_count {
             for ((arg, arg_ty), param) in args.iter().zip(arg_types).zip(params) {
-                if let Some(expected) = Ty::from_type(param) {
+                if let Some(expected) = param {
                     self.expect_type(expected, arg_ty, arg);
                 }
             }
@@ -289,7 +334,7 @@ impl Checker {
                 span,
             ));
         }
-        if as_value && return_type == Type::Void {
+        if as_value && returns_void {
             self.diagnostics.push(
                 Diagnostic::new(
                     format!("function '{}' returns 'void' and has no value", name),
@@ -298,12 +343,12 @@ impl Checker {
                 .with_help("call it as a statement instead, for example 'f();'"),
             );
         }
-        Ty::from_type(return_type)
+        return_type
     }
 
     pub(super) fn use_var(&mut self, name: &str, span: Span) -> Option<Ty> {
         if let Some(ty) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
-            return Ty::from_type(*ty);
+            return *ty;
         }
         self.diagnostics.push(
             Diagnostic::new(format!("use of undeclared variable '{}'", name), span).with_help(

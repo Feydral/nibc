@@ -13,12 +13,24 @@ pub struct Program {
     pub main: Block,
 }
 
-text_enum! {
-    pub enum Type {
-        Void => "void",
-        Uint8 => "uint8",
-        Uint16 => "uint16",
-        Bool => "bool",
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Type {
+    Void,
+    Uint8,
+    Uint16,
+    Bool,
+    Struct { name: String, span: Span },
+}
+
+impl Type {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Type::Void => "void",
+            Type::Uint8 => "uint8",
+            Type::Uint16 => "uint16",
+            Type::Bool => "bool",
+            Type::Struct { name, .. } => name,
+        }
     }
 }
 

@@ -1,0 +1,48 @@
+struct Vec2 { uint8 x, uint8 y }
+struct Other { uint8 x }
+struct Node { Node next }
+struct A { B b }
+struct B { A a }
+struct Bad { Missing m }
+
+static Vec2 pos;
+static Other other;
+static Unknown nope;
+
+Vec2 getPos() {
+    return pos;
+}
+
+Vec2 wrong() {
+    return other;
+}
+
+Vec2 empty() {
+    return;
+}
+
+void takes(Vec2 v) {}
+
+main {
+    Vec2 a = 5;
+    Vec2 b = other;
+    uint8 c = pos;
+    pos = true;
+    pos += pos;
+    pos += 1;
+    uint8 n = 0;
+    n += pos;
+    takes(other);
+    takes(1);
+    Missing m = pos;
+    bool eq = pos == pos;
+    uint8 sum = pos + 1;
+    uint8 neg = ~pos;
+    bool flag = !pos;
+    bool both = pos && true;
+    uint8 cast1 = pos as uint8;
+    uint8 cast2 = 1;
+    Vec2 cast3 = cast2 as Vec2;
+    if (pos) {}
+    getPos();
+}

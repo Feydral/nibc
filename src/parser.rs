@@ -89,7 +89,8 @@ impl<'a> Parser<'a> {
                 }
                 TokenKind::Keyword(
                     Keyword::Void | Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool,
-                ) => {
+                )
+                | TokenKind::Ident => {
                     functions.push(self.parse_function()?);
                 }
                 _ => return Err(self.unexpected("a struct, a static, a function or 'main'")),
@@ -107,9 +108,22 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn is_decl_start(&self) -> bool {
+        match self.peek().kind {
+            TokenKind::Keyword(Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool) => true,
+            TokenKind::Ident => self.tokens[self.pos + 1].kind == TokenKind::Ident,
+            _ => false,
+        }
+    }
+
     fn parse_type(&mut self, allow_void: bool) -> Result<Type, Diagnostic> {
-        let ty = match self.peek().kind {
+        let token = self.peek();
+        let ty = match token.kind {
             TokenKind::Keyword(keyword) => type_from_keyword(keyword),
+            TokenKind::Ident => Some(Type::Struct {
+                name: self.text(token).to_string(),
+                span: token.span,
+            }),
             _ => None,
         };
         match ty {

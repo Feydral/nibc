@@ -30,9 +30,7 @@ impl<'a> Parser<'a> {
 
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         match self.peek().kind {
-            TokenKind::Keyword(Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool) => {
-                Ok(Stmt::VarDecl(self.parse_var_decl()?))
-            }
+            _ if self.is_decl_start() => Ok(Stmt::VarDecl(self.parse_var_decl()?)),
             TokenKind::Keyword(Keyword::If) => Ok(Stmt::If(self.parse_if()?)),
             TokenKind::Keyword(Keyword::While) => Ok(Stmt::While(self.parse_while()?)),
             TokenKind::Keyword(Keyword::Do) => Ok(Stmt::DoWhile(self.parse_do_while()?)),

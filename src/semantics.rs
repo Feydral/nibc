@@ -8,36 +8,55 @@ mod ty;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Function, Program, Type};
+use crate::semantics::structs::StructInfo;
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
 struct Signature {
-    params: Vec<Type>,
-    return_type: Type,
+    params: Vec<Option<Ty>>,
+    return_type: Option<Ty>,
+    returns_void: bool,
 }
 
 struct Checker {
-    scopes: Vec<HashMap<String, Type>>,
+    scopes: Vec<HashMap<String, Option<Ty>>>,
+    structs: Vec<StructInfo>,
+    struct_ids: HashMap<String, usize>,
     signatures: HashMap<String, Signature>,
     labels: HashSet<String>,
-    return_type: Type,
+    return_type: Option<Ty>,
+    returns_void: bool,
     diagnostics: Vec<Diagnostic>,
 }
 
 pub fn check(program: &Program) -> Vec<Diagnostic> {
     let mut checker = Checker {
         scopes: Vec::new(),
+        structs: Vec::new(),
+        struct_ids: HashMap::new(),
         signatures: HashMap::new(),
         labels: HashSet::new(),
-        return_type: Type::Void,
+        return_type: None,
+        returns_void: true,
         diagnostics: Vec::new(),
     };
     checker.structs(&program.structs);
     checker.scopes.push(HashMap::new());
     for item in &program.statics {
-        checker.declare("static", &item.name, item.ty, item.name_span);
+        let ty = checker.resolve_type(&item.ty);
+        checker.declare("static", &item.name, ty, item.name_span);
     }
     for function in &program.functions {
+        let signature = Signature {
+            params: function
+                .params
+                .iter()
+                .map(|param| checker.resolve_type(&param.ty))
+                .collect(),
+            return_type: checker.resolve_type(&function.return_type),
+            returns_void: function.return_type == Type::Void,
+        };
         if checker.signatures.contains_key(&function.name) {
             checker.diagnostics.push(
                 Diagnostic::new(
@@ -48,18 +67,13 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
             );
             continue;
         }
-        checker.signatures.insert(
-            function.name.clone(),
-            Signature {
-                params: function.params.iter().map(|param| param.ty).collect(),
-                return_type: function.return_type,
-            },
-        );
+        checker.signatures.insert(function.name.clone(), signature);
     }
     for function in &program.functions {
         checker.function(function);
     }
-    checker.return_type = Type::Void;
+    checker.return_type = None;
+    checker.returns_void = true;
     checker.start_labels(&program.main);
     checker.block(&program.main);
     checker.diagnostics
@@ -67,11 +81,13 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
 
 impl Checker {
     fn function(&mut self, function: &Function) {
-        self.return_type = function.return_type;
+        self.return_type = self.known_type(&function.return_type);
+        self.returns_void = function.return_type == Type::Void;
         self.start_labels(&function.body);
         self.scopes.push(HashMap::new());
         for param in &function.params {
-            self.declare("parameter", &param.name, param.ty, param.name_span);
+            let ty = self.known_type(&param.ty);
+            self.declare("parameter", &param.name, ty, param.name_span);
         }
         for stmt in &function.body.statements {
             self.stmt(stmt);
@@ -92,7 +108,7 @@ impl Checker {
         }
     }
 
-    fn declare(&mut self, kind: &str, name: &str, ty: Type, span: Span) {
+    fn declare(&mut self, kind: &str, name: &str, ty: Option<Ty>, span: Span) {
         let scope = self.scopes.last_mut().expect("scope stack is never empty");
         if scope.contains_key(name) {
             self.diagnostics.push(
