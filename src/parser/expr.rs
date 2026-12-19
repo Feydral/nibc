@@ -1,4 +1,4 @@
-use crate::ast::expr::Expr;
+use crate::ast::expr::{Expr, FieldInit};
 use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::number::parse_int;
@@ -176,6 +176,31 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_struct_literal(&mut self, name: Token) -> Result<Expr, Diagnostic> {
+        self.advance();
+        let mut fields = Vec::new();
+        while self.peek().kind != TokenKind::RBrace {
+            let field = self.expect(TokenKind::Ident, "a field name")?;
+            self.expect(TokenKind::Colon, "':'")?;
+            fields.push(FieldInit {
+                name: self.text(field).to_string(),
+                name_span: field.span,
+                value: self.parse_expr()?,
+            });
+            if self.peek().kind != TokenKind::Comma {
+                break;
+            }
+            self.advance();
+        }
+        let close = self.expect(TokenKind::RBrace, "',' or '}'")?;
+        Ok(Expr::Struct {
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            fields,
+            span: name.span.to(close.span),
+        })
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.peek();
         match token.kind {
@@ -197,8 +222,10 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident => {
                 self.advance();
-                if self.peek().kind == TokenKind::LParen {
-                    return self.parse_call(token);
+                match self.peek().kind {
+                    TokenKind::LParen => return self.parse_call(token),
+                    TokenKind::LBrace => return self.parse_struct_literal(token),
+                    _ => {}
                 }
                 Ok(Expr::Var {
                     name: self.text(token).to_string(),

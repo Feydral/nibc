@@ -43,6 +43,19 @@ pub enum Expr {
         name_span: Span,
         span: Span,
     },
+    Struct {
+        name: String,
+        name_span: Span,
+        fields: Vec<FieldInit>,
+        span: Span,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldInit {
+    pub name: String,
+    pub name_span: Span,
+    pub value: Expr,
 }
 
 impl Expr {
@@ -54,7 +67,8 @@ impl Expr {
             | Expr::Unary { span, .. }
             | Expr::Cast { span, .. }
             | Expr::Call { span, .. }
-            | Expr::Field { span, .. } => *span,
+            | Expr::Field { span, .. }
+            | Expr::Struct { span, .. } => *span,
             Expr::Binary { lhs, rhs, .. } => lhs.span().to(rhs.span()),
         }
     }

@@ -64,6 +64,12 @@ impl Checker {
                 let base_ty = self.expr(base);
                 self.field_type(base_ty, name, *name_span, *span)
             }
+            Expr::Struct {
+                name,
+                name_span,
+                fields,
+                span,
+            } => self.struct_literal(name, *name_span, fields, *span),
         }
     }
 

@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use crate::ast::Struct;
+use crate::ast::expr::FieldInit;
+use crate::ast::{Struct, Type};
 use crate::semantics::Checker;
 use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
@@ -142,5 +143,65 @@ impl Checker {
         self.diagnostics
             .push(Diagnostic::new(message, name_span).with_help(help));
         None
+    }
+
+    pub(super) fn struct_literal(
+        &mut self,
+        name: &str,
+        name_span: Span,
+        fields: &[FieldInit],
+        span: Span,
+    ) -> Option<Ty> {
+        let ty = self.resolve_type(&Type::Struct {
+            name: name.to_string(),
+            span: name_span,
+        });
+        let value_types: Vec<Option<Ty>> =
+            fields.iter().map(|init| self.expr(&init.value)).collect();
+        let Some(Ty::Struct(id)) = ty else {
+            return None;
+        };
+        let mut seen = HashSet::new();
+        for (init, value_ty) in fields.iter().zip(value_types) {
+            if !seen.insert(init.name.as_str()) {
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        format!("field '{}' is initialized twice", init.name),
+                        init.name_span,
+                    )
+                    .with_help("remove one of them"),
+                );
+                continue;
+            }
+            let field_ty = self.field_type(ty, &init.name, init.name_span, init.name_span);
+            if let Some(expected) = field_ty {
+                self.expect_type(expected, value_ty, &init.value);
+            }
+        }
+        let missing: Vec<&str> = self.structs[id]
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .filter(|field| !seen.contains(field))
+            .collect();
+        if !missing.is_empty() {
+            let message = format!(
+                "missing {} in '{}' literal: {}",
+                if missing.len() == 1 {
+                    "field"
+                } else {
+                    "fields"
+                },
+                name,
+                missing.join(", ")
+            );
+            let help = format!(
+                "every field needs a value, for example '{}: <value>'",
+                missing[0]
+            );
+            self.diagnostics
+                .push(Diagnostic::new(message, span).with_help(help));
+        }
+        ty
     }
 }

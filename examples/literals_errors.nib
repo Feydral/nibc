@@ -1,0 +1,16 @@
+struct Vec2 { uint8 x, uint8 y }
+struct Player { Vec2 pos, uint8 health }
+
+main {
+    Vec2 a = Vec2 { x: 1 };
+    Vec2 b = Vec2 { x: 1, y: 2, z: 3 };
+    Vec2 c = Vec2 { x: 1, x: 2, y: 3 };
+    Vec2 d = Vec2 { x: 300, y: true };
+    Vec2 e = Vec2 {};
+    Player f = Player { pos: 1, health: 1 };
+    Vec2 g = Unknown { x: 1 };
+    uint8 h = Vec2 { x: 1, y: 2 };
+    Player i = Vec2 { x: 1, y: 2 };
+    Vec2 j = Vec2 { x: missing, y: 1 };
+    Vec2 k = Vec2 { x: Vec2 { x: 1, y: 2 }, y: 1 };
+}
