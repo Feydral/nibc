@@ -22,14 +22,14 @@ impl<'a> Parser<'a> {
             (None, first)
         };
         self.expect(TokenKind::LParen, "'('")?;
-        if self.peek().kind == TokenKind::Keyword(Keyword::This) {
-            return Err(
-                Diagnostic::new("'this' is not supported yet", self.peek().span)
-                    .with_help("pass the struct as a normal parameter instead"),
-            );
+        let this_span = self.parse_this(owner.is_some())?;
+        let mut has_params = this_span.is_none() && self.peek().kind != TokenKind::RParen;
+        if this_span.is_some() && self.peek().kind == TokenKind::Comma {
+            self.advance();
+            has_params = true;
         }
         let mut params = Vec::new();
-        if self.peek().kind != TokenKind::RParen {
+        if has_params {
             loop {
                 params.push(self.parse_param()?);
                 if self.peek().kind != TokenKind::Comma {
@@ -46,10 +46,25 @@ impl<'a> Parser<'a> {
             owner,
             name: self.text(name).to_string(),
             name_span: name.span,
+            this_span,
             params,
             body,
             span: Span::new(start.span.start, end),
         })
+    }
+
+    fn parse_this(&mut self, in_method: bool) -> Result<Option<Span>, Diagnostic> {
+        if self.peek().kind != TokenKind::Keyword(Keyword::This) {
+            return Ok(None);
+        }
+        let this = self.advance();
+        if !in_method {
+            return Err(
+                Diagnostic::new("'this' is only allowed in methods", this.span)
+                    .with_help("declare a method like 'uint8 Player::name(this)'"),
+            );
+        }
+        Ok(Some(this.span))
     }
 
     pub(super) fn parse_struct(&mut self) -> Result<Struct, Diagnostic> {

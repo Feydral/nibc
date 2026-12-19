@@ -19,6 +19,7 @@ struct Signature {
     params: Vec<Option<Ty>>,
     return_type: Option<Ty>,
     returns_void: bool,
+    takes_this: bool,
 }
 
 struct Checker {
@@ -62,6 +63,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
                 .collect(),
             return_type: checker.resolve_type(&function.return_type),
             returns_void: function.return_type == Type::Void,
+            takes_this: function.this_span.is_some(),
         };
         if let Some(owner) = &function.owner {
             checker.register_method(owner, function, signature);
@@ -95,6 +97,10 @@ impl Checker {
         self.returns_void = function.return_type == Type::Void;
         self.start_labels(&function.body);
         self.scopes.push(HashMap::new());
+        if let Some(span) = function.this_span {
+            let ty = self.this_type(function);
+            self.declare("parameter", "this", ty, span);
+        }
         for param in &function.params {
             let ty = self.known_type(&param.ty);
             self.declare("parameter", &param.name, ty, param.name_span);

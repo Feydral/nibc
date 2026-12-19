@@ -125,16 +125,21 @@ impl Checker {
         let base = base?;
         let Ty::Struct(id) = base else {
             let message = format!("cannot access field '{}' on '{}'", name, self.ty_name(base));
-            let help = if base.is_ptr() {
-                "dereference the pointer first with '*'"
-            } else {
-                "only structs have fields"
-            };
+            let help = self.not_a_struct_help(base, "fields");
             self.diagnostics
                 .push(Diagnostic::new(message, span).with_help(help));
             return None;
         };
         self.lookup_field(id, name, name_span)
+    }
+
+    pub(super) fn not_a_struct_help(&self, ty: Ty, noun: &str) -> String {
+        match ty {
+            Ty::Ptr(id) if self.ptrs[id].is_struct() => {
+                "use '->' instead of '.' on a pointer".to_string()
+            }
+            _ => format!("only structs have {}", noun),
+        }
     }
 
     fn lookup_field(&mut self, id: usize, name: &str, name_span: Span) -> Option<Ty> {

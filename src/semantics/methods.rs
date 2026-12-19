@@ -1,5 +1,6 @@
 use crate::ast::expr::Expr;
 use crate::ast::{Function, Owner, Type};
+use crate::semantics::expr::is_lvalue;
 use crate::semantics::ty::Ty;
 use crate::semantics::{Checker, Signature};
 use crate::source::diagnostics::Diagnostic;
@@ -36,6 +37,55 @@ impl Checker {
         self.methods.insert(key, signature);
     }
 
+    pub(super) fn this_type(&mut self, function: &Function) -> Option<Ty> {
+        let owner = function.owner.as_ref()?;
+        let id = *self.struct_ids.get(&owner.name)?;
+        Some(self.ptr_to(Ty::Struct(id)))
+    }
+
+    pub(super) fn method_call(
+        &mut self,
+        receiver: &Expr,
+        name: &str,
+        name_span: Span,
+        args: &[Expr],
+        span: Span,
+        as_value: bool,
+    ) -> Option<Ty> {
+        let receiver_ty = self.expr(receiver);
+        let arg_types: Vec<Option<Ty>> = args.iter().map(|arg| self.expr(arg)).collect();
+        let Ty::Struct(id) = receiver_ty? else {
+            let ty = receiver_ty?;
+            let message = format!("cannot call method '{}' on '{}'", name, self.ty_name(ty));
+            let help = self.not_a_struct_help(ty, "methods");
+            self.diagnostics
+                .push(Diagnostic::new(message, receiver.span()).with_help(help));
+            return None;
+        };
+        let signature = self.method(id, name, name_span)?;
+        let label = format!("{}::{}", self.structs[id].name, name);
+        if !signature.takes_this {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!("method '{}' does not take 'this'", label),
+                    name_span,
+                )
+                .with_help(format!("call it as '{}(...)'", label)),
+            );
+            return None;
+        }
+        if !is_lvalue(receiver) {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!("cannot call method '{}' on a temporary value", name),
+                    receiver.span(),
+                )
+                .with_help("store the value in a variable first"),
+            );
+        }
+        self.finish_call(&label, signature, args, arg_types, span, as_value)
+    }
+
     pub(super) fn static_call(
         &mut self,
         owner: &str,
@@ -56,6 +106,19 @@ impl Checker {
         };
         let signature = self.method(id, name, name_span)?;
         let label = format!("{}::{}", owner, name);
+        if signature.takes_this {
+            self.diagnostics.push(
+                Diagnostic::new(
+                    format!("method '{}' needs a value to work on", label),
+                    name_span,
+                )
+                .with_help(format!(
+                    "call it on a value, for example 'value.{}(...)'",
+                    name
+                )),
+            );
+            return None;
+        }
         self.finish_call(&label, signature, args, arg_types, span, as_value)
     }
 

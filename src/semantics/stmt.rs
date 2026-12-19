@@ -1,12 +1,12 @@
 use crate::semantics::Checker;
-use crate::semantics::expr::is_lvalue;
+use crate::semantics::expr::{is_lvalue, is_this};
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
+use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
-use crate::ast::Block;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -67,6 +67,15 @@ impl Checker {
             }) => {
                 self.call(name, *name_span, args, *span, false);
             }
+            Stmt::Expr(Expr::MethodCall {
+                receiver,
+                name,
+                name_span,
+                args,
+                span,
+            }) => {
+                self.method_call(receiver, name, *name_span, args, *span, false);
+            }
             Stmt::Expr(Expr::StaticCall {
                 owner,
                 owner_span,
@@ -122,6 +131,13 @@ impl Checker {
     fn assign(&mut self, assign: &Assign) {
         let var_ty = self.expr(&assign.target);
         let value_ty = self.expr(&assign.value);
+        if is_this(&assign.target) {
+            self.diagnostics.push(
+                Diagnostic::new("cannot assign to 'this'", assign.target.span())
+                    .with_help("'this' always points to the value the method was called on"),
+            );
+            return;
+        }
         if !is_lvalue(&assign.target) {
             self.diagnostics.push(
                 Diagnostic::new("cannot assign to this expression", assign.target.span())

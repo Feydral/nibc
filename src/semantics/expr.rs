@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::{Checker, Signature};
 use crate::semantics::ty::Ty;
+use crate::semantics::{Checker, Signature};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -72,6 +72,13 @@ impl Checker {
                 let base_ty = self.expr(base);
                 self.field_type(base_ty, name, *name_span, *span)
             }
+            Expr::MethodCall {
+                receiver,
+                name,
+                name_span,
+                args,
+                span,
+            } => self.method_call(receiver, name, *name_span, args, *span, true),
             Expr::StaticCall {
                 owner,
                 owner_span,
@@ -142,6 +149,13 @@ impl Checker {
                 ty => Some(ty),
             },
             UnaryOp::AddrOf => {
+                if is_this(expr) {
+                    self.diagnostics.push(
+                        Diagnostic::new("cannot take the address of 'this'", span)
+                            .with_help("'this' is already a pointer to the value of the call"),
+                    );
+                    return None;
+                }
                 if !is_lvalue(expr) {
                     self.diagnostics.push(
                         Diagnostic::new("cannot take the address of this expression", span)
@@ -461,6 +475,14 @@ impl Checker {
         if let Some(ty) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
             return *ty;
         }
+        if name == "this" {
+            self.diagnostics.push(
+                Diagnostic::new("'this' can only be used inside a method", span).with_help(
+                    "declare the method with 'this', for example 'uint8 Player::name(this)'",
+                ),
+            );
+            return None;
+        }
         self.diagnostics.push(
             Diagnostic::new(format!("use of undeclared variable '{}'", name), span).with_help(
                 format!(
@@ -482,4 +504,8 @@ pub(super) fn is_lvalue(expr: &Expr) -> bool {
         } => true,
         _ => false,
     }
+}
+
+pub(super) fn is_this(expr: &Expr) -> bool {
+    matches!(expr, Expr::Var { name, .. } if name == "this")
 }

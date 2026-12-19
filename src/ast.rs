@@ -66,6 +66,7 @@ pub struct Function {
     pub owner: Option<Owner>,
     pub name: String,
     pub name_span: Span,
+    pub this_span: Option<Span>,
     pub params: Vec<Param>,
     pub body: Block,
     pub span: Span,

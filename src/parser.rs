@@ -132,7 +132,7 @@ impl<'a> Parser<'a> {
                 | TokenKind::Tilde
                 | TokenKind::Star
                 | TokenKind::Amp
-                | TokenKind::Keyword(Keyword::True | Keyword::False)
+                | TokenKind::Keyword(Keyword::True | Keyword::False | Keyword::This)
         )
     }
 
