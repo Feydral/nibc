@@ -81,12 +81,12 @@ impl<'a> Parser<'a> {
             .map_err(|d| d.with_help("the loop header after 'for' must be in parentheses"))?;
         let init = match self.peek().kind {
             _ if self.is_decl_start() => ForInit::VarDecl(self.parse_var_decl()?),
-            TokenKind::Ident => ForInit::Assign(self.parse_assign()?),
+            _ if self.is_expr_start() => ForInit::Assign(self.parse_assign()?),
             _ => return Err(self.unexpected("a variable declaration or an assignment")),
         };
         let condition = self.parse_expr()?;
         self.expect(TokenKind::Semi, "';'")?;
-        if self.peek().kind != TokenKind::Ident {
+        if !self.is_expr_start() {
             return Err(self.unexpected("an assignment"));
         }
         let step = self.parse_assign_without_semi()?;

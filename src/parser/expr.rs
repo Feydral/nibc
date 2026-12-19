@@ -128,6 +128,8 @@ impl<'a> Parser<'a> {
         let op = match token.kind {
             TokenKind::Bang => UnaryOp::Not,
             TokenKind::Tilde => UnaryOp::BitNot,
+            TokenKind::Amp => UnaryOp::AddrOf,
+            TokenKind::Star => UnaryOp::Deref,
             _ => return self.parse_postfix(),
         };
         self.advance();

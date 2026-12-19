@@ -1,7 +1,7 @@
 use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
-use crate::ast::stmt::{Assign, GotoStmt, Label, Member, Place, ReturnStmt, Stmt, VarDecl};
+use crate::ast::stmt::{Assign, GotoStmt, Label, ReturnStmt, Stmt, VarDecl};
 use crate::lexer::keyword::Keyword;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
@@ -44,13 +44,7 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Return) => Ok(Stmt::Return(self.parse_return()?)),
             TokenKind::Keyword(Keyword::Goto) => Ok(Stmt::Goto(self.parse_goto()?)),
             TokenKind::Tick => Ok(Stmt::Label(self.parse_label()?)),
-            TokenKind::Ident if self.is_assign_start() => Ok(Stmt::Assign(self.parse_assign()?)),
-            TokenKind::Ident
-            | TokenKind::Int
-            | TokenKind::LParen
-            | TokenKind::Bang
-            | TokenKind::Tilde
-            | TokenKind::Keyword(Keyword::True | Keyword::False) => self.parse_expr_stmt(),
+            _ if self.is_expr_start() => self.parse_simple_stmt(),
             _ => Err(self.unexpected("a statement")),
         }
     }
@@ -71,41 +65,20 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn is_assign_start(&self) -> bool {
-        let mut pos = self.pos + 1;
-        while self.tokens[pos].kind == TokenKind::Dot
-            && self.tokens[pos + 1].kind == TokenKind::Ident
-        {
-            pos += 2;
-        }
-        let next = self.tokens[pos];
+    fn is_assign_op(&self) -> bool {
+        let next = self.peek();
         AssignOp::from_text(self.text(next)).is_some()
             || matches!(next.kind, TokenKind::PlusPlus | TokenKind::MinusMinus)
     }
 
-    fn parse_place(&mut self) -> Result<Place, Diagnostic> {
-        let name = self.advance();
-        let mut members = Vec::new();
-        let mut span = name.span;
-        while self.peek().kind == TokenKind::Dot {
-            self.advance();
-            let member = self.expect(TokenKind::Ident, "a field name")?;
-            members.push(Member {
-                name: self.text(member).to_string(),
-                span: member.span,
-            });
-            span = name.span.to(member.span);
-        }
-        Ok(Place {
-            name: self.text(name).to_string(),
-            name_span: name.span,
-            members,
-            span,
-        })
-    }
-
-    fn parse_expr_stmt(&mut self) -> Result<Stmt, Diagnostic> {
+    fn parse_simple_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         let expr = self.parse_expr()?;
+        if self.is_assign_op() {
+            let mut assign = self.parse_assign_rest(expr)?;
+            let semi = self.expect(TokenKind::Semi, "';'")?;
+            assign.span.end = semi.span.end;
+            return Ok(Stmt::Assign(assign));
+        }
         self.expect(TokenKind::Semi, "';'")?;
         Ok(Stmt::Expr(expr))
     }
@@ -118,7 +91,11 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn parse_assign_without_semi(&mut self) -> Result<Assign, Diagnostic> {
-        let target = self.parse_place()?;
+        let target = self.parse_expr()?;
+        self.parse_assign_rest(target)
+    }
+
+    fn parse_assign_rest(&mut self, target: Expr) -> Result<Assign, Diagnostic> {
         let op_token = self.peek();
         let (op, value, end) = if let Some(op) = AssignOp::from_text(self.text(op_token)) {
             self.advance();
@@ -143,7 +120,7 @@ impl<'a> Parser<'a> {
         Ok(Assign {
             op,
             value,
-            span: Span::new(target.span.start, end),
+            span: Span::new(target.span().start, end),
             target,
         })
     }

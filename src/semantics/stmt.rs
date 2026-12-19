@@ -1,11 +1,12 @@
 use crate::semantics::Checker;
+use crate::semantics::expr::is_lvalue;
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
-use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
-use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Place, Stmt, VarDecl};
+use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
+use crate::ast::Block;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -118,19 +119,18 @@ impl Checker {
         self.declare("variable", &decl.name, ty, decl.name_span);
     }
 
-    fn place(&mut self, place: &Place) -> Option<Ty> {
-        let mut ty = self.use_var(&place.name, place.name_span);
-        let mut span = place.name_span;
-        for member in &place.members {
-            span = span.to(member.span);
-            ty = self.field_type(ty, &member.name, member.span, span);
-        }
-        ty
-    }
-
     fn assign(&mut self, assign: &Assign) {
-        let var_ty = self.place(&assign.target);
+        let var_ty = self.expr(&assign.target);
         let value_ty = self.expr(&assign.value);
+        if !is_lvalue(&assign.target) {
+            self.diagnostics.push(
+                Diagnostic::new("cannot assign to this expression", assign.target.span())
+                    .with_help(
+                        "only variables, fields and dereferenced pointers can be assigned to",
+                    ),
+            );
+            return;
+        }
         let (Some(var_ty), Some(value_ty)) = (var_ty, value_ty) else {
             return;
         };
@@ -140,7 +140,7 @@ impl Checker {
         }
         if var_ty.is_struct() || value_ty.is_struct() {
             let (ty, span) = if var_ty.is_struct() {
-                (var_ty, assign.target.span)
+                (var_ty, assign.target.span())
             } else {
                 (value_ty, assign.value.span())
             };
@@ -154,13 +154,31 @@ impl Checker {
             );
             return;
         }
+        if var_ty.is_ptr() || value_ty.is_ptr() {
+            let valid = var_ty.is_ptr()
+                && value_ty.is_number()
+                && matches!(assign.op, AssignOp::Add | AssignOp::Sub);
+            if !valid {
+                let message = format!(
+                    "operator '{}' cannot be applied to '{}' and '{}'",
+                    assign.op.as_str(),
+                    self.ty_name(var_ty),
+                    self.ty_name(value_ty)
+                );
+                self.diagnostics.push(
+                    Diagnostic::new(message, assign.target.span().to(assign.value.span()))
+                        .with_help("a pointer can only be offset by a number with '+=' and '-='"),
+                );
+            }
+            return;
+        }
         let message = format!(
             "operator '{}' cannot be applied to 'bool'",
             assign.op.as_str()
         );
         if var_ty == Ty::Bool {
             self.diagnostics.push(
-                Diagnostic::new(message, assign.target.span)
+                Diagnostic::new(message, assign.target.span())
                     .with_help("a 'bool' variable can only be assigned with '='"),
             );
             return;

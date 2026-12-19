@@ -1,0 +1,39 @@
+struct Vec2 { uint8 x, uint8 y }
+
+main {
+    uint8 a = 1;
+    uint8* p = &a;
+    uint16* w = &a;
+    uint8* q = 5;
+    uint8* r = true;
+    uint8 n = p;
+    bool b = p;
+    uint8 d = *a;
+    uint8* e = &5;
+    uint8* f = &(a + 1);
+    uint8 g = p + p;
+    uint8* h = p - p;
+    uint8* i = 1 - p;
+    uint8* j = p + true;
+    bool k = p < p;
+    bool l = p == w;
+    bool m = p == 5;
+    uint8 t = p & 1;
+    uint8 u = ~p;
+    bool v = !p;
+    if (p) {
+    }
+    p |= 1;
+    p += p;
+    p += true;
+    n += p;
+    a + 1 = 3;
+    uint8 x = p as bool;
+    uint8* y = true as uint8*;
+    uint16* z = p as uint16*;
+    Vec2* s = &a;
+    Vec2 sv = *p;
+    Unknown* un = 0;
+    (*p).x = 1;
+    uint8 big = p.x;
+}

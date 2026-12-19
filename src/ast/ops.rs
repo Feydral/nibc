@@ -35,5 +35,7 @@ text_enum! {
     pub enum UnaryOp {
         Not => "!",
         BitNot => "~",
+        AddrOf => "&",
+        Deref => "*",
     }
 }

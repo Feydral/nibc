@@ -111,9 +111,29 @@ impl<'a> Parser<'a> {
     fn is_decl_start(&self) -> bool {
         match self.peek().kind {
             TokenKind::Keyword(Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool) => true,
-            TokenKind::Ident => self.tokens[self.pos + 1].kind == TokenKind::Ident,
+            TokenKind::Ident => {
+                let mut pos = self.pos + 1;
+                while self.tokens[pos].kind == TokenKind::Star {
+                    pos += 1;
+                }
+                self.tokens[pos].kind == TokenKind::Ident
+            }
             _ => false,
         }
+    }
+
+    fn is_expr_start(&self) -> bool {
+        matches!(
+            self.peek().kind,
+            TokenKind::Ident
+                | TokenKind::Int
+                | TokenKind::LParen
+                | TokenKind::Bang
+                | TokenKind::Tilde
+                | TokenKind::Star
+                | TokenKind::Amp
+                | TokenKind::Keyword(Keyword::True | Keyword::False)
+        )
     }
 
     fn parse_type(&mut self, allow_void: bool) -> Result<Type, Diagnostic> {
@@ -126,13 +146,25 @@ impl<'a> Parser<'a> {
             }),
             _ => None,
         };
-        match ty {
+        let mut ty = match ty {
             Some(ty) if allow_void || ty != Type::Void => {
                 self.advance();
-                Ok(ty)
+                ty
             }
-            _ => Err(self.unexpected("a type")),
+            _ => return Err(self.unexpected("a type")),
+        };
+        while self.peek().kind == TokenKind::Star {
+            let star = self.advance();
+            if ty == Type::Void {
+                return Err(Diagnostic::new(
+                    "pointers to 'void' are not supported",
+                    token.span.to(star.span),
+                )
+                .with_help("use a pointer to a concrete type, for example 'uint8*'"));
+            }
+            ty = Type::Ptr(Box::new(ty));
         }
+        Ok(ty)
     }
 }
 

@@ -125,8 +125,13 @@ impl Checker {
         let base = base?;
         let Ty::Struct(id) = base else {
             let message = format!("cannot access field '{}' on '{}'", name, self.ty_name(base));
+            let help = if base.is_ptr() {
+                "dereference the pointer first with '*'"
+            } else {
+                "only structs have fields"
+            };
             self.diagnostics
-                .push(Diagnostic::new(message, span).with_help("only structs have fields"));
+                .push(Diagnostic::new(message, span).with_help(help));
             return None;
         };
         self.lookup_field(id, name, name_span)

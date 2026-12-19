@@ -20,6 +20,7 @@ pub enum Type {
     Uint16,
     Bool,
     Struct { name: String, span: Span },
+    Ptr(Box<Type>),
 }
 
 impl Type {
@@ -30,6 +31,7 @@ impl Type {
             Type::Uint16 => "uint16",
             Type::Bool => "bool",
             Type::Struct { name, .. } => name,
+            Type::Ptr(_) => "pointer",
         }
     }
 }

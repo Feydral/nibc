@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::ty::Ty;
 use crate::semantics::{Checker, Signature};
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -13,7 +13,7 @@ impl Checker {
             Expr::Var { name, span } => self.use_var(name, *span),
             Expr::Unary { op, operand, span } => {
                 let operand_ty = self.expr(operand);
-                self.unary(*op, operand_ty, *span)
+                self.unary(*op, operand, operand_ty, *span)
             }
             Expr::Cast { operand, ty, span } => {
                 let operand_ty = self.expr(operand);
@@ -34,12 +34,20 @@ impl Checker {
                     return None;
                 }
                 if target == Ty::Bool && from != Ty::Bool {
+                    let message = format!("cannot cast '{}' to 'bool'", self.ty_name(from));
                     self.diagnostics.push(
-                        Diagnostic::new(
-                            format!("cannot cast '{}' to 'bool'", from.as_str()),
-                            *span,
-                        )
-                        .with_help("use a comparison like 'x != 0' to get a 'bool'"),
+                        Diagnostic::new(message, *span)
+                            .with_help("use a comparison like 'x != 0' to get a 'bool'"),
+                    );
+                } else if target.is_ptr() && !from.is_number() {
+                    let message = format!(
+                        "cannot cast '{}' to '{}'",
+                        self.ty_name(from),
+                        self.ty_name(target)
+                    );
+                    self.diagnostics.push(
+                        Diagnostic::new(message, *span)
+                            .with_help("pointers can only be cast to and from integers"),
                     );
                 }
                 Some(target)
@@ -81,7 +89,7 @@ impl Checker {
         }
     }
 
-    fn unary(&mut self, op: UnaryOp, operand: Option<Ty>, span: Span) -> Option<Ty> {
+    fn unary(&mut self, op: UnaryOp, expr: &Expr, operand: Option<Ty>, span: Span) -> Option<Ty> {
         match op {
             UnaryOp::Not => {
                 if let Some(ty) = operand {
@@ -117,8 +125,44 @@ impl Checker {
                     );
                     None
                 }
+                Ty::Ptr(_) => {
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            format!(
+                                "operator '~' cannot be applied to '{}'",
+                                self.ty_name(operand?)
+                            ),
+                            span,
+                        )
+                        .with_help("convert it with 'as uint16' first"),
+                    );
+                    None
+                }
                 Ty::Lit(_) => Some(Ty::Lit(None)),
                 ty => Some(ty),
+            },
+            UnaryOp::AddrOf => {
+                if !is_lvalue(expr) {
+                    self.diagnostics.push(
+                        Diagnostic::new("cannot take the address of this expression", span)
+                            .with_help(
+                                "only variables, fields and dereferenced pointers have an address",
+                            ),
+                    );
+                    return None;
+                }
+                Some(self.ptr_to(operand?))
+            }
+            UnaryOp::Deref => match operand? {
+                Ty::Ptr(id) => Some(self.ptrs[id]),
+                ty => {
+                    let message = format!("cannot dereference '{}'", self.ty_name(ty));
+                    self.diagnostics.push(
+                        Diagnostic::new(message, span)
+                            .with_help("only pointers can be dereferenced"),
+                    );
+                    None
+                }
             },
         }
     }
@@ -146,6 +190,9 @@ impl Checker {
         let (Some(l), Some(r)) = (left_ty, right_ty) else {
             return fallback;
         };
+        if matches!(op, BinaryOp::Add | BinaryOp::Sub) && (l.is_ptr() || r.is_ptr()) {
+            return self.pointer_arithmetic(op, (l, lhs), (r, rhs));
+        }
         match op {
             BinaryOp::And | BinaryOp::Or => {
                 for (ty, operand) in [(l, lhs), (r, rhs)] {
@@ -209,17 +256,17 @@ impl Checker {
     fn require_numbers(&mut self, op: BinaryOp, operands: [(Ty, &Expr); 2]) -> bool {
         let mut ok = true;
         for (ty, operand) in operands {
-            if ty == Ty::Bool || ty.is_struct() {
+            if !ty.is_number() {
                 ok = false;
                 let message = format!(
                     "operator '{}' cannot be applied to '{}'",
                     op.as_str(),
                     self.ty_name(ty)
                 );
-                let help = if ty.is_struct() {
-                    "a struct has no numeric value, use its fields instead"
-                } else {
-                    "use 'as uint8' to convert a 'bool' to a number"
+                let help = match ty {
+                    Ty::Struct(_) => "a struct has no numeric value, use its fields instead",
+                    Ty::Ptr(_) => "convert it with 'as uint16' first",
+                    _ => "use 'as uint8' to convert a 'bool' to a number",
                 };
                 self.diagnostics
                     .push(Diagnostic::new(message, operand.span()).with_help(help));
@@ -228,33 +275,61 @@ impl Checker {
         ok
     }
 
+    fn pointer_arithmetic(
+        &mut self,
+        op: BinaryOp,
+        left: (Ty, &Expr),
+        right: (Ty, &Expr),
+    ) -> Option<Ty> {
+        let (l, lhs) = left;
+        let (r, rhs) = right;
+        match (l, r) {
+            (Ty::Ptr(_), offset) if offset.is_number() => Some(l),
+            (offset, Ty::Ptr(_)) if offset.is_number() && op == BinaryOp::Add => Some(r),
+            _ => {
+                let message = format!(
+                    "operator '{}' cannot be applied to '{}' and '{}'",
+                    op.as_str(),
+                    self.ty_name(l),
+                    self.ty_name(r)
+                );
+                self.diagnostics.push(
+                    Diagnostic::new(message, lhs.span().to(rhs.span()))
+                        .with_help("a pointer can only be combined with a number"),
+                );
+                None
+            }
+        }
+    }
+
     fn unify(&mut self, op: BinaryOp, left: (Ty, &Expr), right: (Ty, &Expr)) -> Option<Ty> {
         let (l, lhs) = left;
         let (r, rhs) = right;
         match (l, r) {
             (Ty::Lit(_), Ty::Lit(_)) => Some(Ty::Lit(None)),
-            (Ty::Lit(value), ty) if ty != Ty::Bool => {
+            (Ty::Lit(Some(0)), ptr @ Ty::Ptr(_)) | (ptr @ Ty::Ptr(_), Ty::Lit(Some(0))) => {
+                Some(ptr)
+            }
+            (Ty::Lit(value), ty) if ty.max_value().is_some() => {
                 self.check_fits(value, ty, lhs);
                 Some(ty)
             }
-            (ty, Ty::Lit(value)) if ty != Ty::Bool => {
+            (ty, Ty::Lit(value)) if ty.max_value().is_some() => {
                 self.check_fits(value, ty, rhs);
                 Some(ty)
             }
             (a, b) if a == b => Some(a),
             (a, b) => {
                 let span = lhs.span().to(rhs.span());
+                let message = format!(
+                    "mismatched types for '{}': '{}' and '{}'",
+                    op.as_str(),
+                    self.ty_name(a),
+                    self.ty_name(b)
+                );
                 self.diagnostics.push(
-                    Diagnostic::new(
-                        format!(
-                            "mismatched types for '{}': '{}' and '{}'",
-                            op.as_str(),
-                            a.as_str(),
-                            b.as_str()
-                        ),
-                        span,
-                    )
-                    .with_help("both sides need the same type; convert one side with 'as'"),
+                    Diagnostic::new(message, span)
+                        .with_help("both sides need the same type; convert one side with 'as'"),
                 );
                 None
             }
@@ -285,27 +360,30 @@ impl Checker {
             return;
         };
         match actual {
-            Ty::Lit(value) if expected != Ty::Bool && !expected.is_struct() => {
+            Ty::Lit(Some(0)) if expected.is_ptr() => {}
+            Ty::Lit(value) if expected.max_value().is_some() => {
                 self.check_fits(value, expected, expr)
             }
             ty if ty == expected => {}
             ty => {
+                let expected_name = self.ty_name(expected);
                 let help = if expected.is_struct() || ty.is_struct() {
                     "structs cannot be converted, only a struct of the same type can be assigned"
                         .to_string()
                 } else if expected == Ty::Bool {
                     "use a comparison like 'x != 0' to get a 'bool'".to_string()
+                } else if expected.is_ptr() && ty.is_ptr() {
+                    "pointers to different types cannot be converted".to_string()
+                } else if expected.is_ptr() && ty == Ty::Bool {
+                    "a 'bool' cannot be converted to a pointer".to_string()
                 } else if ty == Ty::Bool {
-                    format!(
-                        "use 'as {}' to convert a 'bool' to a number",
-                        expected.as_str()
-                    )
+                    format!("use 'as {}' to convert a 'bool' to a number", expected_name)
                 } else {
-                    format!("convert with 'as {}'", expected.as_str())
+                    format!("convert with 'as {}'", expected_name)
                 };
                 let message = format!(
                     "mismatched types: expected '{}', found '{}'",
-                    self.ty_name(expected),
+                    expected_name,
                     self.ty_name(ty)
                 );
                 self.diagnostics
@@ -392,5 +470,16 @@ impl Checker {
             ),
         );
         None
+    }
+}
+
+pub(super) fn is_lvalue(expr: &Expr) -> bool {
+    match expr {
+        Expr::Var { .. } => true,
+        Expr::Field { base, .. } => is_lvalue(base),
+        Expr::Unary {
+            op: UnaryOp::Deref, ..
+        } => true,
+        _ => false,
     }
 }
