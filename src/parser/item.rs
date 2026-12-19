@@ -1,4 +1,5 @@
-use crate::ast::{Field, Function, Param, Static, Struct};
+use crate::ast::{Field, Function, Owner, Param, Static, Struct};
+use crate::lexer::keyword::Keyword;
 use crate::lexer::token::TokenKind;
 use crate::parser::Parser;
 use crate::source::diagnostics::Diagnostic;
@@ -8,8 +9,25 @@ impl<'a> Parser<'a> {
     pub(super) fn parse_function(&mut self) -> Result<Function, Diagnostic> {
         let start = self.peek();
         let return_type = self.parse_type(true)?;
-        let name = self.expect(TokenKind::Ident, "a function name")?;
+        let first = self.expect(TokenKind::Ident, "a function name")?;
+        let (owner, name) = if self.peek().kind == TokenKind::PathSep {
+            self.advance();
+            let name = self.expect(TokenKind::Ident, "a method name")?;
+            let owner = Owner {
+                name: self.text(first).to_string(),
+                span: first.span,
+            };
+            (Some(owner), name)
+        } else {
+            (None, first)
+        };
         self.expect(TokenKind::LParen, "'('")?;
+        if self.peek().kind == TokenKind::Keyword(Keyword::This) {
+            return Err(
+                Diagnostic::new("'this' is not supported yet", self.peek().span)
+                    .with_help("pass the struct as a normal parameter instead"),
+            );
+        }
         let mut params = Vec::new();
         if self.peek().kind != TokenKind::RParen {
             loop {
@@ -25,6 +43,7 @@ impl<'a> Parser<'a> {
         let end = body.span.end;
         Ok(Function {
             return_type,
+            owner,
             name: self.text(name).to_string(),
             name_span: name.span,
             params,

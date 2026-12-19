@@ -145,6 +145,13 @@ impl<'a> Parser<'a> {
         while self.peek().kind == TokenKind::Dot {
             self.advance();
             let name = self.expect(TokenKind::Ident, "a field name")?;
+            if self.peek().kind == TokenKind::LParen {
+                return Err(Diagnostic::new(
+                    "calling a method on a value is not supported yet",
+                    name.span,
+                )
+                .with_help("call it as 'Type::name(...)' instead"));
+            }
             expr = Expr::Field {
                 span: expr.span().to(name.span),
                 base: Box::new(expr),
@@ -155,8 +162,8 @@ impl<'a> Parser<'a> {
         Ok(expr)
     }
 
-    fn parse_call(&mut self, name: Token) -> Result<Expr, Diagnostic> {
-        self.advance();
+    fn parse_args(&mut self) -> Result<(Vec<Expr>, Span), Diagnostic> {
+        self.expect(TokenKind::LParen, "'('")?;
         let mut args = Vec::new();
         if self.peek().kind != TokenKind::RParen {
             loop {
@@ -168,11 +175,30 @@ impl<'a> Parser<'a> {
             }
         }
         let close = self.expect(TokenKind::RParen, "',' or ')'")?;
+        Ok((args, close.span))
+    }
+
+    fn parse_call(&mut self, name: Token) -> Result<Expr, Diagnostic> {
+        let (args, close) = self.parse_args()?;
         Ok(Expr::Call {
             name: self.text(name).to_string(),
             name_span: name.span,
             args,
-            span: name.span.to(close.span),
+            span: name.span.to(close),
+        })
+    }
+
+    fn parse_static_call(&mut self, owner: Token) -> Result<Expr, Diagnostic> {
+        self.advance();
+        let name = self.expect(TokenKind::Ident, "a method name")?;
+        let (args, close) = self.parse_args()?;
+        Ok(Expr::StaticCall {
+            owner: self.text(owner).to_string(),
+            owner_span: owner.span,
+            name: self.text(name).to_string(),
+            name_span: name.span,
+            args,
+            span: owner.span.to(close),
         })
     }
 
@@ -224,6 +250,7 @@ impl<'a> Parser<'a> {
                 self.advance();
                 match self.peek().kind {
                     TokenKind::LParen => return self.parse_call(token),
+                    TokenKind::PathSep => return self.parse_static_call(token),
                     TokenKind::LBrace => return self.parse_struct_literal(token),
                     _ => {}
                 }

@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::Checker;
 use crate::semantics::ty::Ty;
+use crate::semantics::{Checker, Signature};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -64,6 +64,14 @@ impl Checker {
                 let base_ty = self.expr(base);
                 self.field_type(base_ty, name, *name_span, *span)
             }
+            Expr::StaticCall {
+                owner,
+                owner_span,
+                name,
+                name_span,
+                args,
+                span,
+            } => self.static_call(owner, *owner_span, name, *name_span, args, *span, true),
             Expr::Struct {
                 name,
                 name_span,
@@ -322,12 +330,22 @@ impl Checker {
             ));
             return None;
         };
-        let params = signature.params.clone();
-        let param_count = params.len();
-        let return_type = signature.return_type;
-        let returns_void = signature.returns_void;
+        let signature = signature.clone();
+        self.finish_call(name, signature, args, arg_types, span, as_value)
+    }
+
+    pub(super) fn finish_call(
+        &mut self,
+        name: &str,
+        signature: Signature,
+        args: &[Expr],
+        arg_types: Vec<Option<Ty>>,
+        span: Span,
+        as_value: bool,
+    ) -> Option<Ty> {
+        let param_count = signature.params.len();
         if args.len() == param_count {
-            for ((arg, arg_ty), param) in args.iter().zip(arg_types).zip(params) {
+            for ((arg, arg_ty), param) in args.iter().zip(arg_types).zip(signature.params) {
                 if let Some(expected) = param {
                     self.expect_type(expected, arg_ty, arg);
                 }
@@ -349,7 +367,7 @@ impl Checker {
                 span,
             ));
         }
-        if as_value && returns_void {
+        if as_value && signature.returns_void {
             self.diagnostics.push(
                 Diagnostic::new(
                     format!("function '{}' returns 'void' and has no value", name),
@@ -358,7 +376,7 @@ impl Checker {
                 .with_help("call it as a statement instead, for example 'f();'"),
             );
         }
-        return_type
+        signature.return_type
     }
 
     pub(super) fn use_var(&mut self, name: &str, span: Span) -> Option<Ty> {

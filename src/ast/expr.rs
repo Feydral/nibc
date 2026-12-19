@@ -43,6 +43,14 @@ pub enum Expr {
         name_span: Span,
         span: Span,
     },
+    StaticCall {
+        owner: String,
+        owner_span: Span,
+        name: String,
+        name_span: Span,
+        args: Vec<Expr>,
+        span: Span,
+    },
     Struct {
         name: String,
         name_span: Span,
@@ -68,6 +76,7 @@ impl Expr {
             | Expr::Cast { span, .. }
             | Expr::Call { span, .. }
             | Expr::Field { span, .. }
+            | Expr::StaticCall { span, .. }
             | Expr::Struct { span, .. } => *span,
             Expr::Binary { lhs, rhs, .. } => lhs.span().to(rhs.span()),
         }

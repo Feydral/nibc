@@ -61,10 +61,17 @@ pub struct Static {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Function {
     pub return_type: Type,
+    pub owner: Option<Owner>,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<Param>,
     pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    pub name: String,
     pub span: Span,
 }
 

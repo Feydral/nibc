@@ -66,6 +66,16 @@ impl Checker {
             }) => {
                 self.call(name, *name_span, args, *span, false);
             }
+            Stmt::Expr(Expr::StaticCall {
+                owner,
+                owner_span,
+                name,
+                name_span,
+                args,
+                span,
+            }) => {
+                self.static_call(owner, *owner_span, name, *name_span, args, *span, false);
+            }
             Stmt::Expr(expr) => {
                 self.expr(expr);
                 self.diagnostics.push(

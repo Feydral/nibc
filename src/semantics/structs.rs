@@ -129,6 +129,10 @@ impl Checker {
                 .push(Diagnostic::new(message, span).with_help("only structs have fields"));
             return None;
         };
+        self.lookup_field(id, name, name_span)
+    }
+
+    fn lookup_field(&mut self, id: usize, name: &str, name_span: Span) -> Option<Ty> {
         let info = &self.structs[id];
         if let Some(field) = info.fields.iter().find(|field| field.name == name) {
             return field.ty;
@@ -173,7 +177,7 @@ impl Checker {
                 );
                 continue;
             }
-            let field_ty = self.field_type(ty, &init.name, init.name_span, init.name_span);
+            let field_ty = self.lookup_field(id, &init.name, init.name_span);
             if let Some(expected) = field_ty {
                 self.expect_type(expected, value_ty, &init.value);
             }

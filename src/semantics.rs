@@ -1,6 +1,7 @@
 mod expr;
 pub mod flow;
 mod labels;
+mod methods;
 mod stmt;
 mod structs;
 mod ty;
@@ -13,6 +14,7 @@ use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
+#[derive(Clone)]
 struct Signature {
     params: Vec<Option<Ty>>,
     return_type: Option<Ty>,
@@ -24,6 +26,7 @@ struct Checker {
     structs: Vec<StructInfo>,
     struct_ids: HashMap<String, usize>,
     signatures: HashMap<String, Signature>,
+    methods: HashMap<(usize, String), Signature>,
     labels: HashSet<String>,
     return_type: Option<Ty>,
     returns_void: bool,
@@ -36,6 +39,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         structs: Vec::new(),
         struct_ids: HashMap::new(),
         signatures: HashMap::new(),
+        methods: HashMap::new(),
         labels: HashSet::new(),
         return_type: None,
         returns_void: true,
@@ -57,6 +61,10 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
             return_type: checker.resolve_type(&function.return_type),
             returns_void: function.return_type == Type::Void,
         };
+        if let Some(owner) = &function.owner {
+            checker.register_method(owner, function, signature);
+            continue;
+        }
         if checker.signatures.contains_key(&function.name) {
             checker.diagnostics.push(
                 Diagnostic::new(
