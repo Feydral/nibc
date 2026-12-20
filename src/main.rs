@@ -4,6 +4,7 @@ use std::{env, fs};
 
 use nibc::lexer::tokenize;
 use nibc::parser::Parser;
+use nibc::preprocessor::preprocess;
 use nibc::semantics;
 use nibc::source::SourceFile;
 use nibc::source::diagnostics::{Diagnostic, render};
@@ -34,7 +35,13 @@ fn main() {
         }
     };
 
-    let file = SourceFile::new(path, text);
+    let original = SourceFile::new(path.clone(), text);
+    let processed = match preprocess(&original.text) {
+        Ok(processed) => processed,
+        Err(diagnostics) => report(&original, &diagnostics),
+    };
+
+    let file = SourceFile::new(path, processed);
     let (tokens, diagnostics) = tokenize(&file.text);
     if !diagnostics.is_empty() {
         report(&file, &diagnostics);
