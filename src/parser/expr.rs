@@ -155,36 +155,52 @@ impl<'a> Parser<'a> {
 
     fn parse_postfix(&mut self) -> Result<Expr, Diagnostic> {
         let mut expr = self.parse_primary()?;
-        while matches!(self.peek().kind, TokenKind::Dot | TokenKind::Arrow) {
-            let op = self.advance();
-            if op.kind == TokenKind::Arrow {
-                expr = Expr::Unary {
-                    op: UnaryOp::Deref,
-                    span: expr.span().to(op.span),
-                    operand: Box::new(expr),
-                };
+        loop {
+            match self.peek().kind {
+                TokenKind::Dot | TokenKind::Arrow => expr = self.parse_member(expr)?,
+                TokenKind::LBracket => {
+                    self.advance();
+                    let index = self.parse_expr()?;
+                    let close = self.expect(TokenKind::RBracket, "']'")?;
+                    expr = Expr::Index {
+                        span: expr.span().to(close.span),
+                        base: Box::new(expr),
+                        index: Box::new(index),
+                    };
+                }
+                _ => break,
             }
-            let name = self.expect(TokenKind::Ident, "a field or method name")?;
-            let name_text = self.text(name).to_string();
-            expr = if self.peek().kind == TokenKind::LParen {
-                let (args, close) = self.parse_args()?;
-                Expr::MethodCall {
-                    span: expr.span().to(close),
-                    receiver: Box::new(expr),
-                    name: name_text,
-                    name_span: name.span,
-                    args,
-                }
-            } else {
-                Expr::Field {
-                    span: expr.span().to(name.span),
-                    base: Box::new(expr),
-                    name: name_text,
-                    name_span: name.span,
-                }
-            };
         }
         Ok(expr)
+    }
+
+    fn parse_member(&mut self, mut expr: Expr) -> Result<Expr, Diagnostic> {
+        let op = self.advance();
+        if op.kind == TokenKind::Arrow {
+            expr = Expr::Unary {
+                op: UnaryOp::Deref,
+                span: expr.span().to(op.span),
+                operand: Box::new(expr),
+            };
+        }
+        let name = self.expect(TokenKind::Ident, "a field or method name")?;
+        let name_text = self.text(name).to_string();
+        if self.peek().kind == TokenKind::LParen {
+            let (args, close) = self.parse_args()?;
+            return Ok(Expr::MethodCall {
+                span: expr.span().to(close),
+                receiver: Box::new(expr),
+                name: name_text,
+                name_span: name.span,
+                args,
+            });
+        }
+        Ok(Expr::Field {
+            span: expr.span().to(name.span),
+            base: Box::new(expr),
+            name: name_text,
+            name_span: name.span,
+        })
     }
 
     fn parse_args(&mut self) -> Result<(Vec<Expr>, Span), Diagnostic> {

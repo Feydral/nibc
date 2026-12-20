@@ -43,6 +43,11 @@ pub enum Expr {
         name_span: Span,
         span: Span,
     },
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+        span: Span,
+    },
     MethodCall {
         receiver: Box<Expr>,
         name: String,
@@ -83,6 +88,7 @@ impl Expr {
             | Expr::Cast { span, .. }
             | Expr::Call { span, .. }
             | Expr::Field { span, .. }
+            | Expr::Index { span, .. }
             | Expr::MethodCall { span, .. }
             | Expr::StaticCall { span, .. }
             | Expr::Struct { span, .. } => *span,

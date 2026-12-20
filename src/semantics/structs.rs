@@ -97,9 +97,17 @@ impl Checker {
         self.structs[id].fields = types;
     }
 
+    fn inner_struct(&self, ty: Option<Ty>) -> Option<usize> {
+        match ty? {
+            Ty::Struct(id) => Some(id),
+            Ty::Array(id) => self.inner_struct(Some(self.arrays[id].0)),
+            _ => None,
+        }
+    }
+
     fn contains(&self, from: usize, target: usize, seen: &mut Vec<bool>) -> bool {
         for field in &self.structs[from].fields {
-            let Some(Ty::Struct(next)) = field.ty else {
+            let Some(next) = self.inner_struct(field.ty) else {
                 continue;
             };
             if next == target {

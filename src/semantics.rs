@@ -1,3 +1,4 @@
+mod arrays;
 mod expr;
 pub mod flow;
 mod labels;
@@ -27,6 +28,7 @@ struct Checker {
     structs: Vec<StructInfo>,
     struct_ids: HashMap<String, usize>,
     ptrs: Vec<Ty>,
+    arrays: Vec<(Ty, u16)>,
     signatures: HashMap<String, Signature>,
     methods: HashMap<(usize, String), Signature>,
     labels: HashSet<String>,
@@ -41,6 +43,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         structs: Vec::new(),
         struct_ids: HashMap::new(),
         ptrs: Vec::new(),
+        arrays: Vec::new(),
         signatures: HashMap::new(),
         methods: HashMap::new(),
         labels: HashSet::new(),

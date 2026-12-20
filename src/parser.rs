@@ -5,6 +5,7 @@ mod stmt;
 
 use crate::ast::{Program, Type};
 use crate::lexer::keyword::Keyword;
+use crate::lexer::number::parse_int;
 use crate::lexer::token::{Token, TokenKind};
 use crate::source::diagnostics::Diagnostic;
 
@@ -113,8 +114,17 @@ impl<'a> Parser<'a> {
             TokenKind::Keyword(Keyword::Uint8 | Keyword::Uint16 | Keyword::Bool) => true,
             TokenKind::Ident => {
                 let mut pos = self.pos + 1;
-                while self.tokens[pos].kind == TokenKind::Star {
-                    pos += 1;
+                loop {
+                    match self.tokens[pos].kind {
+                        TokenKind::Star => pos += 1,
+                        TokenKind::LBracket
+                            if self.tokens[pos + 1].kind == TokenKind::Int
+                                && self.tokens[pos + 2].kind == TokenKind::RBracket =>
+                        {
+                            pos += 3
+                        }
+                        _ => break,
+                    }
                 }
                 self.tokens[pos].kind == TokenKind::Ident
             }
@@ -177,19 +187,42 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(self.unexpected("a type")),
         };
-        while self.peek().kind == TokenKind::Star {
-            if in_cast && self.star_is_multiplication() {
-                break;
+        loop {
+            match self.peek().kind {
+                TokenKind::Star if !(in_cast && self.star_is_multiplication()) => {
+                    let star = self.advance();
+                    if ty == Type::Void {
+                        return Err(Diagnostic::new(
+                            "pointers to 'void' are not supported",
+                            token.span.to(star.span),
+                        )
+                        .with_help("use a pointer to a concrete type, for example 'uint8*'"));
+                    }
+                    ty = Type::Ptr(Box::new(ty));
+                }
+                TokenKind::LBracket if !in_cast => {
+                    let open = self.advance();
+                    if ty == Type::Void {
+                        return Err(Diagnostic::new(
+                            "arrays of 'void' are not supported",
+                            token.span.to(open.span),
+                        )
+                        .with_help("use an array of a concrete type, for example 'uint8[4]'"));
+                    }
+                    let size = self
+                        .expect(TokenKind::Int, "an array size")
+                        .map_err(|d| d.with_help("the size must be an integer literal"))?;
+                    let len = parse_int(self.text(size))
+                        .map_err(|_| Diagnostic::new("invalid integer literal", size.span))?;
+                    self.expect(TokenKind::RBracket, "']'")?;
+                    ty = Type::Array {
+                        elem: Box::new(ty),
+                        len,
+                        len_span: size.span,
+                    };
+                }
+                _ => break,
             }
-            let star = self.advance();
-            if ty == Type::Void {
-                return Err(Diagnostic::new(
-                    "pointers to 'void' are not supported",
-                    token.span.to(star.span),
-                )
-                .with_help("use a pointer to a concrete type, for example 'uint8*'"));
-            }
-            ty = Type::Ptr(Box::new(ty));
         }
         Ok(ty)
     }

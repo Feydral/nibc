@@ -3,10 +3,10 @@ use crate::semantics::expr::{is_lvalue, is_this};
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
+use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
-use crate::ast::Block;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -154,8 +154,8 @@ impl Checker {
             self.expect_type(var_ty, Some(value_ty), &assign.value);
             return;
         }
-        if var_ty.is_struct() || value_ty.is_struct() {
-            let (ty, span) = if var_ty.is_struct() {
+        if var_ty.is_aggregate() || value_ty.is_aggregate() {
+            let (ty, span) = if var_ty.is_aggregate() {
                 (var_ty, assign.target.span())
             } else {
                 (value_ty, assign.value.span())
@@ -165,9 +165,9 @@ impl Checker {
                 assign.op.as_str(),
                 self.ty_name(ty)
             );
-            self.diagnostics.push(
-                Diagnostic::new(message, span).with_help("a struct can only be assigned with '='"),
-            );
+            let help = format!("a {} can only be assigned with '='", ty.kind());
+            self.diagnostics
+                .push(Diagnostic::new(message, span).with_help(help));
             return;
         }
         if var_ty.is_ptr() || value_ty.is_ptr() {

@@ -1,0 +1,37 @@
+struct S { uint8 x }
+struct Loop { Loop[2] items }
+struct Nested { uint8[2][3] grid }
+
+static uint8[0] none;
+static Unknown[2] unknown;
+static uint8[4] values;
+static S[2] items;
+
+main {
+    uint8 a = 1;
+    bool b = true;
+    uint8* p = &a;
+    S s = S { x: 1 };
+
+    uint8 c = values[4];
+    uint8 d = values[300];
+    uint8 e = values[b];
+    uint8 f = values[p];
+    uint8 g = values[s];
+    uint8 h = a[0];
+    uint8 i = p[0];
+    uint8 j = s[0];
+    values = a;
+    uint8[8] big = values;
+    S[2] other = values;
+    bool k = values == values;
+    uint8 l = values + 1;
+    values += 1;
+    uint8 m = ~values;
+    uint8 n = values as uint8;
+    uint8 o = *values;
+    uint8 q = values.x;
+    items[0] = 5;
+    values[0] = true;
+    values[1] + 1 = 3;
+}

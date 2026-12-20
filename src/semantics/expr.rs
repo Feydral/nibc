@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::{Checker, Signature};
 use crate::semantics::ty::Ty;
+use crate::semantics::{Checker, Signature};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -21,7 +21,7 @@ impl Checker {
                 let (Some(target), Some(from)) = (target, operand_ty) else {
                     return target;
                 };
-                if target.is_struct() || from.is_struct() {
+                if target.is_aggregate() || from.is_aggregate() {
                     let message = format!(
                         "cannot cast '{}' to '{}'",
                         self.ty_name(from),
@@ -29,7 +29,7 @@ impl Checker {
                     );
                     self.diagnostics.push(
                         Diagnostic::new(message, *span)
-                            .with_help("structs cannot be converted with 'as'"),
+                            .with_help("structs and arrays cannot be converted with 'as'"),
                     );
                     return None;
                 }
@@ -71,6 +71,11 @@ impl Checker {
             } => {
                 let base_ty = self.expr(base);
                 self.field_type(base_ty, name, *name_span, *span)
+            }
+            Expr::Index { base, index, span } => {
+                let base_ty = self.expr(base);
+                let index_ty = self.expr(index);
+                self.index_type(base_ty, index_ty, index, *span)
             }
             Expr::MethodCall {
                 receiver,
@@ -121,15 +126,16 @@ impl Checker {
                     );
                     None
                 }
-                Ty::Struct(id) => {
-                    let message = format!(
-                        "operator '~' cannot be applied to '{}'",
-                        self.structs[id].name
+                ty @ (Ty::Struct(_) | Ty::Array(_)) => {
+                    let message =
+                        format!("operator '~' cannot be applied to '{}'", self.ty_name(ty));
+                    let help = format!(
+                        "a {} has no numeric value, use its {} instead",
+                        ty.kind(),
+                        ty.parts()
                     );
-                    self.diagnostics.push(
-                        Diagnostic::new(message, span)
-                            .with_help("a struct has no numeric value, use its fields instead"),
-                    );
+                    self.diagnostics
+                        .push(Diagnostic::new(message, span).with_help(help));
                     None
                 }
                 Ty::Ptr(_) => {
@@ -228,18 +234,17 @@ impl Checker {
                 Some(Ty::Bool)
             }
             BinaryOp::Eq | BinaryOp::Ne => {
-                if l.is_struct() || r.is_struct() {
+                if l.is_aggregate() || r.is_aggregate() {
                     for (ty, operand) in [(l, lhs), (r, rhs)] {
-                        if ty.is_struct() {
+                        if ty.is_aggregate() {
                             let message = format!(
                                 "operator '{}' cannot be applied to '{}'",
                                 op.as_str(),
                                 self.ty_name(ty)
                             );
-                            self.diagnostics.push(
-                                Diagnostic::new(message, operand.span())
-                                    .with_help("compare the fields one by one instead"),
-                            );
+                            let help = format!("compare the {} one by one instead", ty.parts());
+                            self.diagnostics
+                                .push(Diagnostic::new(message, operand.span()).with_help(help));
                         }
                     }
                     return Some(Ty::Bool);
@@ -294,9 +299,13 @@ impl Checker {
                     self.ty_name(ty)
                 );
                 let help = match ty {
-                    Ty::Struct(_) => "a struct has no numeric value, use its fields instead",
-                    Ty::Ptr(_) => "convert it with 'as uint16' first",
-                    _ => "use 'as uint8' to convert a 'bool' to a number",
+                    Ty::Struct(_) | Ty::Array(_) => format!(
+                        "a {} has no numeric value, use its {} instead",
+                        ty.kind(),
+                        ty.parts()
+                    ),
+                    Ty::Ptr(_) => "convert it with 'as uint16' first".to_string(),
+                    _ => "use 'as uint8' to convert a 'bool' to a number".to_string(),
                 };
                 self.diagnostics
                     .push(Diagnostic::new(message, operand.span()).with_help(help));
@@ -397,8 +406,10 @@ impl Checker {
             ty if ty == expected => {}
             ty => {
                 let expected_name = self.ty_name(expected);
-                let help = if expected.is_struct() || ty.is_struct() {
-                    "structs cannot be converted, only a struct of the same type can be assigned"
+                let help = if expected.is_array() && ty.is_array() {
+                    "arrays need the same element type and the same size".to_string()
+                } else if expected.is_aggregate() || ty.is_aggregate() {
+                    "structs and arrays cannot be converted, only the same type can be assigned"
                         .to_string()
                 } else if expected == Ty::Bool {
                     "use a comparison like 'x != 0' to get a 'bool'".to_string()
@@ -514,7 +525,7 @@ impl Checker {
 pub(super) fn is_lvalue(expr: &Expr) -> bool {
     match expr {
         Expr::Var { .. } => true,
-        Expr::Field { base, .. } => is_lvalue(base),
+        Expr::Field { base, .. } | Expr::Index { base, .. } => is_lvalue(base),
         Expr::Unary {
             op: UnaryOp::Deref, ..
         } => true,
