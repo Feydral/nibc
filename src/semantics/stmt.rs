@@ -3,10 +3,10 @@ use crate::semantics::expr::{is_lvalue, is_this};
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
-use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
+use crate::ast::Block;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -204,6 +204,10 @@ impl Checker {
                 Diagnostic::new(message, assign.value.span())
                     .with_help("use 'as uint8' to convert a 'bool' to a number"),
             );
+            return;
+        }
+        if matches!(assign.op, AssignOp::Div | AssignOp::Mod) && value_ty == Ty::Lit(Some(0)) {
+            self.zero_divisor(assign.op.as_str(), &assign.value);
             return;
         }
         if !matches!(assign.op, AssignOp::Shl | AssignOp::Shr) {

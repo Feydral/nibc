@@ -100,10 +100,21 @@ impl<'a> Parser<'a> {
 
     fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_binary_level(
-            Self::parse_cast,
+            Self::parse_multiplicative,
             &[
                 (TokenKind::Plus, BinaryOp::Add),
                 (TokenKind::Minus, BinaryOp::Sub),
+            ],
+        )
+    }
+
+    fn parse_multiplicative(&mut self) -> Result<Expr, Diagnostic> {
+        self.parse_binary_level(
+            Self::parse_cast,
+            &[
+                (TokenKind::Star, BinaryOp::Mul),
+                (TokenKind::Slash, BinaryOp::Div),
+                (TokenKind::Percent, BinaryOp::Mod),
             ],
         )
     }
@@ -112,7 +123,7 @@ impl<'a> Parser<'a> {
         let mut expr = self.parse_unary()?;
         while self.peek().kind == TokenKind::Keyword(Keyword::As) {
             self.advance();
-            let ty = self.parse_type(false)?;
+            let ty = self.parse_cast_type()?;
             let end = self.tokens[self.pos - 1].span.end;
             expr = Expr::Cast {
                 span: Span::new(expr.span().start, end),

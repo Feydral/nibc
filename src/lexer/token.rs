@@ -51,6 +51,11 @@ pub enum TokenKind {
     PipeEq,
     CaretEq,
     Star,
+    StarEq,
+    Slash,
+    SlashEq,
+    Percent,
+    PercentEq,
     Keyword(Keyword),
 }
 

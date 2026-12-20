@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::ty::Ty;
 use crate::semantics::{Checker, Signature};
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -251,6 +251,10 @@ impl Checker {
                 if !self.require_numbers(op, [(l, lhs), (r, rhs)]) {
                     return fallback;
                 }
+                if matches!(op, BinaryOp::Div | BinaryOp::Mod) && r == Ty::Lit(Some(0)) {
+                    self.zero_divisor(op.as_str(), rhs);
+                    return fallback;
+                }
                 if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
                     return Some(match l {
                         Ty::Lit(_) => Ty::Lit(None),
@@ -265,6 +269,18 @@ impl Checker {
                 }
             }
         }
+    }
+
+    pub(super) fn zero_divisor(&mut self, op: &str, divisor: &Expr) {
+        let name = if op.starts_with('/') {
+            "division"
+        } else {
+            "modulo"
+        };
+        self.diagnostics.push(
+            Diagnostic::new(format!("{} by zero", name), divisor.span())
+                .with_help("the right side must not be 0"),
+        );
     }
 
     fn require_numbers(&mut self, op: BinaryOp, operands: [(Ty, &Expr); 2]) -> bool {

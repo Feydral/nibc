@@ -75,7 +75,27 @@ impl<'a> Lexer<'a> {
             }
             '\'' => TokenKind::Tick,
             '#' => TokenKind::Hash,
-            '*' => TokenKind::Star,
+            '*' => {
+                if self.cursor.eat_if('=') {
+                    TokenKind::StarEq
+                } else {
+                    TokenKind::Star
+                }
+            }
+            '/' => {
+                if self.cursor.eat_if('=') {
+                    TokenKind::SlashEq
+                } else {
+                    TokenKind::Slash
+                }
+            }
+            '%' => {
+                if self.cursor.eat_if('=') {
+                    TokenKind::PercentEq
+                } else {
+                    TokenKind::Percent
+                }
+            }
             ':' => {
                 if self.cursor.eat_if(':') {
                     TokenKind::PathSep
@@ -171,11 +191,7 @@ impl<'a> Lexer<'a> {
             c if c.is_ascii_digit() => self.number(c, start),
             _ => {
                 let span = Span::new(start, self.cursor.pos());
-                let mut diagnostic = Diagnostic::new(format!("unknown character '{}'", c), span);
-                if c == '/' {
-                    diagnostic = diagnostic
-                        .with_help("there is no division operator; comments start with '//'");
-                }
+                let diagnostic = Diagnostic::new(format!("unknown character '{}'", c), span);
                 self.diagnostics.push(diagnostic);
                 TokenKind::Error
             }

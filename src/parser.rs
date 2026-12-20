@@ -137,6 +137,30 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type(&mut self, allow_void: bool) -> Result<Type, Diagnostic> {
+        self.parse_type_with(allow_void, false)
+    }
+
+    fn parse_cast_type(&mut self) -> Result<Type, Diagnostic> {
+        self.parse_type_with(false, true)
+    }
+
+    fn star_is_multiplication(&self) -> bool {
+        let mut pos = self.pos;
+        while self.tokens[pos].kind == TokenKind::Star {
+            pos += 1;
+        }
+        matches!(
+            self.tokens[pos].kind,
+            TokenKind::Ident
+                | TokenKind::Int
+                | TokenKind::LParen
+                | TokenKind::Bang
+                | TokenKind::Tilde
+                | TokenKind::Keyword(Keyword::True | Keyword::False | Keyword::This)
+        )
+    }
+
+    fn parse_type_with(&mut self, allow_void: bool, in_cast: bool) -> Result<Type, Diagnostic> {
         let token = self.peek();
         let ty = match token.kind {
             TokenKind::Keyword(keyword) => type_from_keyword(keyword),
@@ -154,6 +178,9 @@ impl<'a> Parser<'a> {
             _ => return Err(self.unexpected("a type")),
         };
         while self.peek().kind == TokenKind::Star {
+            if in_cast && self.star_is_multiplication() {
+                break;
+            }
             let star = self.advance();
             if ty == Type::Void {
                 return Err(Diagnostic::new(
