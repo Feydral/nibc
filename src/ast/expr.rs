@@ -43,6 +43,16 @@ pub enum Expr {
         name_span: Span,
         span: Span,
     },
+    ArrayLit {
+        elems: Vec<Expr>,
+        span: Span,
+    },
+    ArrayRepeat {
+        value: Box<Expr>,
+        count: u16,
+        count_span: Span,
+        span: Span,
+    },
     Index {
         base: Box<Expr>,
         index: Box<Expr>,
@@ -88,6 +98,8 @@ impl Expr {
             | Expr::Cast { span, .. }
             | Expr::Call { span, .. }
             | Expr::Field { span, .. }
+            | Expr::ArrayLit { span, .. }
+            | Expr::ArrayRepeat { span, .. }
             | Expr::Index { span, .. }
             | Expr::MethodCall { span, .. }
             | Expr::StaticCall { span, .. }

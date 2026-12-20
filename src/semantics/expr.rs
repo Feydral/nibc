@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::ty::Ty;
 use crate::semantics::{Checker, Signature};
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -12,8 +12,8 @@ impl Checker {
             Expr::Bool { .. } => Some(Ty::Bool),
             Expr::Var { name, span } => self.use_var(name, *span),
             Expr::Unary { op, operand, span } => {
-                let operand_ty = self.expr(operand);
-                self.unary(*op, operand, operand_ty, *span)
+                let (operand_ty, lvalue) = self.expr_place(operand);
+                self.unary(*op, operand, operand_ty, lvalue, *span)
             }
             Expr::Cast { operand, ty, span } => {
                 let operand_ty = self.expr(operand);
@@ -63,19 +63,19 @@ impl Checker {
                 args,
                 span,
             } => self.call(name, *name_span, args, *span, true),
-            Expr::Field {
-                base,
-                name,
-                name_span,
-                span,
-            } => {
-                let base_ty = self.expr(base);
-                self.field_type(base_ty, name, *name_span, *span)
-            }
-            Expr::Index { base, index, span } => {
-                let base_ty = self.expr(base);
-                let index_ty = self.expr(index);
-                self.index_type(base_ty, index_ty, index, *span)
+            Expr::Field { .. } | Expr::Index { .. } => self.expr_place(expr).0,
+            Expr::ArrayLit { .. } | Expr::ArrayRepeat { .. } => {
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        "an array literal needs a known array type here",
+                        expr.span(),
+                    )
+                    .with_help(
+                        "assign it to an array first, for example 'uint8[4] a = [1, 2, 3];'",
+                    ),
+                );
+                self.array_literal(expr, None);
+                None
             }
             Expr::MethodCall {
                 receiver,
@@ -101,7 +101,14 @@ impl Checker {
         }
     }
 
-    fn unary(&mut self, op: UnaryOp, expr: &Expr, operand: Option<Ty>, span: Span) -> Option<Ty> {
+    fn unary(
+        &mut self,
+        op: UnaryOp,
+        expr: &Expr,
+        operand: Option<Ty>,
+        lvalue: bool,
+        span: Span,
+    ) -> Option<Ty> {
         match op {
             UnaryOp::Not => {
                 if let Some(ty) = operand {
@@ -162,7 +169,7 @@ impl Checker {
                     );
                     return None;
                 }
-                if !is_lvalue(expr) {
+                if !lvalue {
                     self.diagnostics.push(
                         Diagnostic::new("cannot take the address of this expression", span)
                             .with_help(
@@ -433,6 +440,54 @@ impl Checker {
         }
     }
 
+    pub(super) fn expr_place(&mut self, expr: &Expr) -> (Option<Ty>, bool) {
+        match expr {
+            Expr::Var { .. }
+            | Expr::Unary {
+                op: UnaryOp::Deref, ..
+            } => (self.expr(expr), true),
+            Expr::Field {
+                base,
+                name,
+                name_span,
+                span,
+            } => {
+                let (base_ty, lvalue) = self.expr_place(base);
+                (self.field_type(base_ty, name, *name_span, *span), lvalue)
+            }
+            Expr::Index { base, index, span } => {
+                let (base_ty, base_lvalue) = self.expr_place(base);
+                let index_ty = self.expr(index);
+                let lvalue = base_lvalue || matches!(base_ty, Some(Ty::Ptr(_)));
+                (self.index_type(base_ty, index_ty, index, *span), lvalue)
+            }
+            _ => (self.expr(expr), false),
+        }
+    }
+
+    pub(super) fn expr_expecting(&mut self, expr: &Expr, expected: Option<Ty>) -> Option<Ty> {
+        match expr {
+            Expr::ArrayLit { .. } | Expr::ArrayRepeat { .. } => self.array_literal(expr, expected),
+            _ => self.expr(expr),
+        }
+    }
+
+    pub(super) fn eval_args(
+        &mut self,
+        args: &[Expr],
+        params: Option<&[Option<Ty>]>,
+    ) -> Vec<Option<Ty>> {
+        let mut types = Vec::new();
+        for (index, arg) in args.iter().enumerate() {
+            let expected = params
+                .and_then(|params| params.get(index))
+                .copied()
+                .flatten();
+            types.push(self.expr_expecting(arg, expected));
+        }
+        types
+    }
+
     pub(super) fn call(
         &mut self,
         name: &str,
@@ -441,15 +496,16 @@ impl Checker {
         span: Span,
         as_value: bool,
     ) -> Option<Ty> {
-        let arg_types: Vec<Option<Ty>> = args.iter().map(|arg| self.expr(arg)).collect();
         let Some(signature) = self.signatures.get(name) else {
             self.diagnostics.push(Diagnostic::new(
                 format!("call to undefined function '{}'", name),
                 name_span,
             ));
+            self.eval_args(args, None);
             return None;
         };
         let signature = signature.clone();
+        let arg_types = self.eval_args(args, Some(&signature.params));
         self.finish_call(name, signature, args, arg_types, span, as_value)
     }
 
@@ -519,17 +575,6 @@ impl Checker {
             ),
         );
         None
-    }
-}
-
-pub(super) fn is_lvalue(expr: &Expr) -> bool {
-    match expr {
-        Expr::Var { .. } => true,
-        Expr::Field { base, .. } | Expr::Index { base, .. } => is_lvalue(base),
-        Expr::Unary {
-            op: UnaryOp::Deref, ..
-        } => true,
-        _ => false,
     }
 }
 

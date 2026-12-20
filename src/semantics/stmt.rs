@@ -1,12 +1,12 @@
 use crate::semantics::Checker;
-use crate::semantics::expr::{is_lvalue, is_this};
+use crate::semantics::expr::is_this;
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
-use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
+use crate::ast::Block;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {
@@ -95,7 +95,10 @@ impl Checker {
                 );
             }
             Stmt::Return(ret) => {
-                let value_ty = ret.value.as_ref().and_then(|value| self.expr(value));
+                let value_ty = ret
+                    .value
+                    .as_ref()
+                    .and_then(|value| self.expr_expecting(value, self.return_type));
                 match (self.returns_void, self.return_type, &ret.value) {
                     (true, _, Some(_)) => self.diagnostics.push(
                         Diagnostic::new("cannot return a value from a 'void' function", ret.span)
@@ -120,8 +123,8 @@ impl Checker {
     }
 
     fn var_decl(&mut self, decl: &VarDecl) {
-        let init_ty = self.expr(&decl.init);
         let ty = self.resolve_type(&decl.ty);
+        let init_ty = self.expr_expecting(&decl.init, ty);
         if let Some(expected) = ty {
             self.expect_type(expected, init_ty, &decl.init);
         }
@@ -129,8 +132,12 @@ impl Checker {
     }
 
     fn assign(&mut self, assign: &Assign) {
-        let var_ty = self.expr(&assign.target);
-        let value_ty = self.expr(&assign.value);
+        let (var_ty, lvalue) = self.expr_place(&assign.target);
+        let value_ty = if assign.op == AssignOp::Set {
+            self.expr_expecting(&assign.value, var_ty)
+        } else {
+            self.expr(&assign.value)
+        };
         if is_this(&assign.target) {
             self.diagnostics.push(
                 Diagnostic::new("cannot assign to 'this'", assign.target.span())
@@ -138,7 +145,7 @@ impl Checker {
             );
             return;
         }
-        if !is_lvalue(&assign.target) {
+        if !lvalue {
             self.diagnostics.push(
                 Diagnostic::new("cannot assign to this expression", assign.target.span())
                     .with_help(

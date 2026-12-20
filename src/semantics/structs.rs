@@ -178,13 +178,14 @@ impl Checker {
             name: name.to_string(),
             span: name_span,
         });
-        let value_types: Vec<Option<Ty>> =
-            fields.iter().map(|init| self.expr(&init.value)).collect();
         let Some(Ty::Struct(id)) = ty else {
+            for init in fields {
+                self.expr_expecting(&init.value, None);
+            }
             return None;
         };
         let mut seen = HashSet::new();
-        for (init, value_ty) in fields.iter().zip(value_types) {
+        for init in fields {
             if !seen.insert(init.name.as_str()) {
                 self.diagnostics.push(
                     Diagnostic::new(
@@ -193,9 +194,11 @@ impl Checker {
                     )
                     .with_help("remove one of them"),
                 );
+                self.expr_expecting(&init.value, None);
                 continue;
             }
             let field_ty = self.lookup_field(id, &init.name, init.name_span);
+            let value_ty = self.expr_expecting(&init.value, field_ty);
             if let Some(expected) = field_ty {
                 self.expect_type(expected, value_ty, &init.value);
             }

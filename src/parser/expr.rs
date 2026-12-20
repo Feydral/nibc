@@ -243,6 +243,39 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_array_literal(&mut self) -> Result<Expr, Diagnostic> {
+        let open = self.advance();
+        let first = self.parse_expr()?;
+        if self.peek().kind == TokenKind::Semi {
+            self.advance();
+            let count = self
+                .expect(TokenKind::Int, "an array length")
+                .map_err(|d| d.with_help("the length must be an integer literal"))?;
+            let value = parse_int(self.text(count))
+                .map_err(|_| Diagnostic::new("invalid integer literal", count.span))?;
+            let close = self.expect(TokenKind::RBracket, "']'")?;
+            return Ok(Expr::ArrayRepeat {
+                value: Box::new(first),
+                count: value,
+                count_span: count.span,
+                span: open.span.to(close.span),
+            });
+        }
+        let mut elems = vec![first];
+        while self.peek().kind == TokenKind::Comma {
+            self.advance();
+            if self.peek().kind == TokenKind::RBracket {
+                break;
+            }
+            elems.push(self.parse_expr()?);
+        }
+        let close = self.expect(TokenKind::RBracket, "',' or ']'")?;
+        Ok(Expr::ArrayLit {
+            elems,
+            span: open.span.to(close.span),
+        })
+    }
+
     fn parse_struct_literal(&mut self, name: Token) -> Result<Expr, Diagnostic> {
         self.advance();
         let mut fields = Vec::new();
@@ -287,6 +320,7 @@ impl<'a> Parser<'a> {
                     span: token.span,
                 })
             }
+            TokenKind::LBracket => self.parse_array_literal(),
             TokenKind::Keyword(Keyword::This) => {
                 self.advance();
                 Ok(Expr::Var {

@@ -9,6 +9,16 @@ struct World {
     uint16 ticks,
 }
 
+uint8 get(uint8* data, uint8 i) {
+    return data[i];
+}
+
+void fill(uint8[4] data) {}
+
+Player[4] makeTeam() {
+    return [Player { x: 1, y: 2 }; 4];
+}
+
 static uint8[4] values;
 static Player[4] roster;
 static World world;
@@ -65,4 +75,45 @@ main {
     team[0].x = 1;
     world.scores = copy;
     world.players = team;
+
+    uint8[4] lit = [1, 2, 3, 4];
+    uint8[4] trailing = [1, 2, 3, 4,];
+    uint8[8] zeroed = [0; 8];
+    uint8[2] single = [7; 2];
+    values = [4, 3, 2, 1];
+    lit = [first, i, 3, first + 1];
+    Player[2] pair = [Player { x: 1, y: 2 }, Player { x: 3, y: 4 }];
+    Player[4] filled = [Player { x: 0, y: 0 }; 4];
+    World w = World {
+        players: [Player { x: 0, y: 0 }; 4],
+        scores: [0; 4],
+        ticks: 300,
+    };
+    w.scores = [9, 8, 7, 6];
+    fill([1, 2, 3, 4]);
+    fill([0; 4]);
+    uint8 total = sum([1, 1, 1, 1]);
+    Player[4] built = makeTeam();
+
+    uint8* raw = &values[0];
+    uint8 r0 = raw[0];
+    uint8 r2 = raw[2];
+    raw[1] = 5;
+    raw[i] += 1;
+    raw[wide]++;
+    uint8 viaFn = get(&values[0], 2);
+    uint8* shifted = raw + 1;
+    uint8 s1 = shifted[0];
+    Player* base = &roster[0];
+    uint8 bx = base[0].x;
+    base[0].y = 4;
+    uint8* ptrs0 = handles[0];
+    uint8 deep = handles[0][1];
+    getRaw()[0] = 1;
+    uint8 fromCall = getRaw()[1];
+    uint8* addr = &raw[3];
+}
+
+uint8* getRaw() {
+    return &values[0];
 }

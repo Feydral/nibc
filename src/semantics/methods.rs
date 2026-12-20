@@ -1,6 +1,5 @@
 use crate::ast::expr::Expr;
 use crate::ast::{Function, Owner, Type};
-use crate::semantics::expr::is_lvalue;
 use crate::semantics::ty::Ty;
 use crate::semantics::{Checker, Signature};
 use crate::source::diagnostics::Diagnostic;
@@ -52,17 +51,27 @@ impl Checker {
         span: Span,
         as_value: bool,
     ) -> Option<Ty> {
-        let receiver_ty = self.expr(receiver);
-        let arg_types: Vec<Option<Ty>> = args.iter().map(|arg| self.expr(arg)).collect();
-        let Ty::Struct(id) = receiver_ty? else {
-            let ty = receiver_ty?;
-            let message = format!("cannot call method '{}' on '{}'", name, self.ty_name(ty));
-            let help = self.not_a_struct_help(ty, "methods");
-            self.diagnostics
-                .push(Diagnostic::new(message, receiver.span()).with_help(help));
+        let (receiver_ty, lvalue) = self.expr_place(receiver);
+        let Some(receiver_ty) = receiver_ty else {
+            self.eval_args(args, None);
             return None;
         };
-        let signature = self.method(id, name, name_span)?;
+        let Ty::Struct(id) = receiver_ty else {
+            let message = format!(
+                "cannot call method '{}' on '{}'",
+                name,
+                self.ty_name(receiver_ty)
+            );
+            let help = self.not_a_struct_help(receiver_ty, "methods");
+            self.diagnostics
+                .push(Diagnostic::new(message, receiver.span()).with_help(help));
+            self.eval_args(args, None);
+            return None;
+        };
+        let Some(signature) = self.method(id, name, name_span) else {
+            self.eval_args(args, None);
+            return None;
+        };
         let label = format!("{}::{}", self.structs[id].name, name);
         if !signature.takes_this {
             self.diagnostics.push(
@@ -72,9 +81,10 @@ impl Checker {
                 )
                 .with_help(format!("call it as '{}(...)'", label)),
             );
+            self.eval_args(args, None);
             return None;
         }
-        if !is_lvalue(receiver) {
+        if !lvalue {
             self.diagnostics.push(
                 Diagnostic::new(
                     format!("cannot call method '{}' on a temporary value", name),
@@ -83,6 +93,7 @@ impl Checker {
                 .with_help("store the value in a variable first"),
             );
         }
+        let arg_types = self.eval_args(args, Some(&signature.params));
         self.finish_call(&label, signature, args, arg_types, span, as_value)
     }
 
@@ -96,15 +107,18 @@ impl Checker {
         span: Span,
         as_value: bool,
     ) -> Option<Ty> {
-        let arg_types: Vec<Option<Ty>> = args.iter().map(|arg| self.expr(arg)).collect();
         let owner_ty = self.resolve_type(&Type::Struct {
             name: owner.to_string(),
             span: owner_span,
         });
         let Some(Ty::Struct(id)) = owner_ty else {
+            self.eval_args(args, None);
             return None;
         };
-        let signature = self.method(id, name, name_span)?;
+        let Some(signature) = self.method(id, name, name_span) else {
+            self.eval_args(args, None);
+            return None;
+        };
         let label = format!("{}::{}", owner, name);
         if signature.takes_this {
             self.diagnostics.push(
@@ -117,8 +131,10 @@ impl Checker {
                     name
                 )),
             );
+            self.eval_args(args, None);
             return None;
         }
+        let arg_types = self.eval_args(args, Some(&signature.params));
         self.finish_call(&label, signature, args, arg_types, span, as_value)
     }
 
