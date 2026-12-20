@@ -1,0 +1,16 @@
+struct Vec2 { uint8 x, uint8 y }
+struct Loop { Loop[2] items }
+struct Big { uint8[60000] a, uint8[60000] b }
+
+static Vec2 pos;
+
+main {
+    uint8 a = sizeof(pos);
+    uint8 b = sizeof(Unknown);
+    uint8 c = sizeof(Big);
+    uint8 d = sizeof(Loop);
+    uint8 e = sizeof(uint8[300]);
+    bool f = sizeof(Vec2);
+    Vec2 g = sizeof(Vec2);
+    uint8* h = sizeof(Vec2);
+}

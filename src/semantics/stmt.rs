@@ -3,10 +3,10 @@ use crate::semantics::expr::is_this;
 use crate::semantics::ty::Ty;
 use std::collections::HashMap;
 
+use crate::ast::Block;
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, ElseBranch, ForInit, IfStmt, Stmt, VarDecl};
-use crate::ast::Block;
 use crate::source::diagnostics::Diagnostic;
 
 impl Checker {

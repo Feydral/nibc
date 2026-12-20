@@ -43,6 +43,10 @@ pub enum Expr {
         name_span: Span,
         span: Span,
     },
+    Sizeof {
+        ty: Type,
+        span: Span,
+    },
     ArrayLit {
         elems: Vec<Expr>,
         span: Span,
@@ -98,6 +102,7 @@ impl Expr {
             | Expr::Cast { span, .. }
             | Expr::Call { span, .. }
             | Expr::Field { span, .. }
+            | Expr::Sizeof { span, .. }
             | Expr::ArrayLit { span, .. }
             | Expr::ArrayRepeat { span, .. }
             | Expr::Index { span, .. }

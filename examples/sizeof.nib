@@ -1,0 +1,52 @@
+struct Vec2 {
+    uint8 x,
+    uint8 y,
+}
+
+struct Player {
+    Vec2 pos,
+    uint8 health,
+    bool alive,
+    uint16 score,
+}
+
+struct Node {
+    uint8 value,
+    Node* next,
+}
+
+struct Team {
+    Player[4] members,
+    uint8[3] tags,
+    Node* head,
+}
+
+static Player[4] players;
+
+main {
+    uint16 a = sizeof(uint8);
+    uint8 b = sizeof(bool);
+    uint16 c = sizeof(Vec2);
+    uint16 d = sizeof(Player);
+    uint16 e = sizeof(Node);
+    uint16 f = sizeof(Team);
+    uint16 g = sizeof(uint8*);
+    uint16 h = sizeof(Player**);
+    uint16 i = sizeof(uint8[4]);
+    uint16 j = sizeof(Player[4]);
+    uint16 k = sizeof(Player[4]*);
+    uint16 l = sizeof(uint8*[3]);
+    uint8 m = sizeof(Vec2) * 3 + 1;
+    bool same = sizeof(Vec2) == 2;
+    uint8 count = sizeof(Player[4]) / sizeof(Player);
+    
+    Player* first = &players[0];
+    Player* second = first + sizeof(Player);
+    Player* last = first + sizeof(Player) * 3;
+    Player copy = *second;
+    uint8* raw = &players[0].pos.x;
+    uint8 skipped = raw[sizeof(Player)];
+    for (uint8* it = raw; it != 0; it += sizeof(Player)) {
+        break;
+    }
+}

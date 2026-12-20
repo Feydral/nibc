@@ -3,6 +3,7 @@ mod expr;
 pub mod flow;
 mod labels;
 mod methods;
+mod sizeof;
 mod stmt;
 mod structs;
 mod ty;

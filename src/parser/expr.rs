@@ -320,6 +320,18 @@ impl<'a> Parser<'a> {
                     span: token.span,
                 })
             }
+            TokenKind::Keyword(Keyword::Sizeof) => {
+                self.advance();
+                self.expect(TokenKind::LParen, "'('")?;
+                let ty = self.parse_type(false)?;
+                let close = self
+                    .expect(TokenKind::RParen, "')'")
+                    .map_err(|d| d.with_help("sizeof only takes a type, not an expression"))?;
+                Ok(Expr::Sizeof {
+                    ty,
+                    span: token.span.to(close.span),
+                })
+            }
             TokenKind::LBracket => self.parse_array_literal(),
             TokenKind::Keyword(Keyword::This) => {
                 self.advance();

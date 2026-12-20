@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
-use crate::semantics::{Checker, Signature};
 use crate::semantics::ty::Ty;
+use crate::semantics::{Checker, Signature};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -63,6 +63,7 @@ impl Checker {
                 args,
                 span,
             } => self.call(name, *name_span, args, *span, true),
+            Expr::Sizeof { ty, span } => self.sizeof(ty, *span),
             Expr::Field { .. } | Expr::Index { .. } => self.expr_place(expr).0,
             Expr::ArrayLit { .. } | Expr::ArrayRepeat { .. } => {
                 self.diagnostics.push(
