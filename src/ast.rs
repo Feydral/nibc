@@ -10,7 +10,6 @@ pub struct Program {
     pub structs: Vec<Struct>,
     pub statics: Vec<Static>,
     pub functions: Vec<Function>,
-    pub main: Block,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

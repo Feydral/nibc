@@ -73,6 +73,9 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
             checker.register_method(owner, function, signature);
             continue;
         }
+        if function.name == "main" {
+            checker.entry_point(function);
+        }
         if checker.signatures.contains_key(&function.name) {
             checker.diagnostics.push(
                 Diagnostic::new(
@@ -88,14 +91,25 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
     for function in &program.functions {
         checker.function(function);
     }
-    checker.return_type = None;
-    checker.returns_void = true;
-    checker.start_labels(&program.main);
-    checker.block(&program.main);
     checker.diagnostics
 }
 
 impl Checker {
+    fn entry_point(&mut self, function: &Function) {
+        if function.return_type != Type::Void {
+            self.diagnostics.push(
+                Diagnostic::new("'main' must return 'void'", function.name_span)
+                    .with_help("write it like this: void main() { ... }"),
+            );
+        }
+        if let Some(param) = function.params.first() {
+            self.diagnostics.push(
+                Diagnostic::new("'main' cannot have parameters", param.span)
+                    .with_help("write it like this: void main() { ... }"),
+            );
+        }
+    }
+
     fn function(&mut self, function: &Function) {
         self.return_type = self.known_type(&function.return_type);
         self.returns_void = function.return_type == Type::Void;

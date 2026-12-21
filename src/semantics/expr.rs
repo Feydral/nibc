@@ -497,6 +497,10 @@ impl Checker {
         span: Span,
         as_value: bool,
     ) -> Option<Ty> {
+        if name == "main" {
+            self.diagnostics
+                .push(Diagnostic::new("'main' cannot be called", name_span));
+        }
         let Some(signature) = self.signatures.get(name) else {
             self.diagnostics.push(Diagnostic::new(
                 format!("call to undefined function '{}'", name),

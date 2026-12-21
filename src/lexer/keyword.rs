@@ -17,7 +17,6 @@ text_enum! {
         Continue => "continue",
         Goto => "goto",
         Return => "return",
-        Main => "main",
         As => "as",
         Sizeof => "sizeof",
         This => "this",

@@ -67,21 +67,9 @@ impl<'a> Parser<'a> {
         let mut structs = Vec::new();
         let mut statics = Vec::new();
         let mut functions = Vec::new();
-        let mut main = None;
         loop {
             match self.peek().kind {
                 TokenKind::Eof => break,
-                TokenKind::Keyword(Keyword::Main) => {
-                    let keyword = self.advance();
-                    let block = self.parse_block()?;
-                    if main.is_some() {
-                        return Err(Diagnostic::new(
-                            "'main' is defined more than once",
-                            keyword.span,
-                        ));
-                    }
-                    main = Some(block);
-                }
                 TokenKind::Keyword(Keyword::Struct) => {
                     structs.push(self.parse_struct()?);
                 }
@@ -94,18 +82,20 @@ impl<'a> Parser<'a> {
                 | TokenKind::Ident => {
                     functions.push(self.parse_function()?);
                 }
-                _ => return Err(self.unexpected("a struct, a static, a function or 'main'")),
+                _ => return Err(self.unexpected("a struct, a static or a function")),
             }
         }
-        let Some(main) = main else {
+        if !functions
+            .iter()
+            .any(|function| function.owner.is_none() && function.name == "main")
+        {
             return Err(Diagnostic::new("program has no 'main'", self.peek().span)
-                .with_help("add a 'main { ... }' block"));
-        };
+                .with_help("add a 'void main() { ... }' function"));
+        }
         Ok(Program {
             structs,
             statics,
             functions,
-            main,
         })
     }
 

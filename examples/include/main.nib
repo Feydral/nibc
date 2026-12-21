@@ -2,7 +2,7 @@
 #include <lib/math.nib>
 #include <lib/types.nib>
 
-main {
+void main() {
     Point p = Point { x: 1, y: CENTER };
     p.x = add(p.x, CENTER);
     draw(p);
