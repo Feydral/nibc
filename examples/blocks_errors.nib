@@ -1,0 +1,14 @@
+#define BAD(a, a) {
+    a
+}
+
+#define INNER {
+    #define X 1
+}
+
+main {
+    uint8 x = BAD(1);
+}
+
+#define OPEN(a) {
+    a;

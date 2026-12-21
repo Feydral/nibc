@@ -5,25 +5,57 @@ use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 use define::{Defines, is_ident_continue, is_ident_start};
 
+struct PendingBlock {
+    name: String,
+    params: Option<Vec<String>>,
+    name_span: Span,
+}
+
 pub fn preprocess(text: &str) -> Result<String, Vec<Diagnostic>> {
     let mut defines = Defines::new();
     let mut diagnostics = Vec::new();
     let mut out = String::with_capacity(text.len());
     let mut offset = 0;
+    let mut lines = text.split_inclusive('\n');
 
-    for line in text.split_inclusive('\n') {
+    while let Some(line) = lines.next() {
         let (content, ending) = split_ending(line);
         let trimmed = content.trim_start();
-        if trimmed.starts_with('#') {
-            let indent = content.len() - trimmed.len();
-            if let Err(diagnostic) = directive(&mut defines, content, offset, indent) {
-                diagnostics.push(diagnostic);
-            }
-        } else {
-            defines.expand_line(content, offset, &mut out, &mut diagnostics);
-        }
-        out.push_str(ending);
+        let line_offset = offset;
         offset += line.len();
+
+        if !trimmed.starts_with('#') {
+            defines.expand_line(content, line_offset, &mut out, &mut diagnostics);
+            out.push_str(ending);
+            continue;
+        }
+
+        out.push_str(ending);
+        let indent = content.len() - trimmed.len();
+        match directive(&mut defines, content, line_offset, indent) {
+            Ok(None) => {}
+            Ok(Some(block)) => {
+                match read_block(&mut lines, &mut out, &mut offset, &mut diagnostics) {
+                    Some(body) => {
+                        if let Err(diagnostic) =
+                            defines.define(&block.name, block.params, &body, block.name_span)
+                        {
+                            diagnostics.push(diagnostic);
+                        }
+                    }
+                    None => diagnostics.push(Diagnostic::new(
+                        format!("missing '}}' to close the block of '{}'", block.name),
+                        block.name_span,
+                    )),
+                }
+            }
+            Err(diagnostic) => {
+                diagnostics.push(diagnostic);
+                if opens_block(content) {
+                    read_block(&mut lines, &mut out, &mut offset, &mut diagnostics);
+                }
+            }
+        }
     }
 
     if diagnostics.is_empty() {
@@ -31,6 +63,57 @@ pub fn preprocess(text: &str) -> Result<String, Vec<Diagnostic>> {
     } else {
         Err(diagnostics)
     }
+}
+
+fn strip_comment(text: &str) -> &str {
+    match text.find("//") {
+        Some(i) => &text[..i],
+        None => text,
+    }
+}
+
+fn opens_block(content: &str) -> bool {
+    let code = strip_comment(content).trim();
+    let Some(rest) = code.strip_prefix('#') else {
+        return false;
+    };
+    take_ident(rest.trim_start()) == "define" && code.ends_with('{')
+}
+
+fn read_block<'a>(
+    lines: &mut impl Iterator<Item = &'a str>,
+    out: &mut String,
+    offset: &mut usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    for line in lines.by_ref() {
+        let (content, ending) = split_ending(line);
+        let line_offset = *offset;
+        *offset += line.len();
+        out.push_str(ending);
+
+        let code = strip_comment(content).trim();
+        if depth == 0 && code == "}" {
+            return Some(parts.join(" "));
+        }
+        if code.starts_with('#') {
+            let indent = content.len() - content.trim_start().len();
+            diagnostics.push(Diagnostic::new(
+                "directives are not allowed inside a macro block",
+                Span::new(line_offset + indent, line_offset + indent + 1),
+            ));
+            continue;
+        }
+        let opens = code.matches('{').count();
+        let closes = code.matches('}').count();
+        depth = (depth + opens).saturating_sub(closes);
+        if !code.is_empty() {
+            parts.push(code);
+        }
+    }
+    None
 }
 
 fn split_ending(line: &str) -> (&str, &str) {
@@ -60,7 +143,7 @@ fn directive(
     content: &str,
     line_offset: usize,
     indent: usize,
-) -> Result<(), Diagnostic> {
+) -> Result<Option<PendingBlock>, Diagnostic> {
     let hash_start = line_offset + indent;
     let after_hash = &content[indent + 1..];
     let word_pos = indent + 1 + (after_hash.len() - after_hash.trim_start().len());
@@ -85,7 +168,7 @@ fn define_directive(
     line_offset: usize,
     rest_pos: usize,
     directive_span: Span,
-) -> Result<(), Diagnostic> {
+) -> Result<Option<PendingBlock>, Diagnostic> {
     let rest = &content[rest_pos..];
     let spaces = rest.len() - rest.trim_start().len();
     let name_pos = rest_pos + spaces;
@@ -106,12 +189,16 @@ fn define_directive(
         body_pos = end;
     }
 
-    let raw = &content[body_pos..];
-    let raw = match raw.find("//") {
-        Some(i) => &raw[..i],
-        None => raw,
-    };
-    defines.define(name, params, raw.trim(), name_span)
+    let body = strip_comment(&content[body_pos..]).trim();
+    if body == "{" {
+        return Ok(Some(PendingBlock {
+            name: name.to_string(),
+            params,
+            name_span,
+        }));
+    }
+    defines.define(name, params, body, name_span)?;
+    Ok(None)
 }
 
 fn parse_params(
