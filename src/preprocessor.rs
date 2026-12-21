@@ -3,11 +3,11 @@ mod define;
 use crate::lexer::keyword::Keyword;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
-use define::{Defines, is_ident_continue, is_ident_start};
+use define::{Defines, Params, is_ident_continue, is_ident_start};
 
 struct PendingBlock {
     name: String,
-    params: Option<Vec<String>>,
+    params: Option<Params>,
     name_span: Span,
 }
 
@@ -205,7 +205,7 @@ fn parse_params(
     content: &str,
     open: usize,
     line_offset: usize,
-) -> Result<(Vec<String>, usize), Diagnostic> {
+) -> Result<(Params, usize), Diagnostic> {
     let Some(close_rel) = content[open..].find(')') else {
         return Err(Diagnostic::new(
             "missing ')' after macro parameters",
@@ -214,17 +214,26 @@ fn parse_params(
     };
     let close = open + close_rel;
     let inner = &content[open + 1..close];
-    let mut params: Vec<String> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut variadic = false;
     if inner.trim().is_empty() {
-        return Ok((params, close + 1));
+        return Ok((Params { names, variadic }, close + 1));
     }
 
+    let parts: Vec<&str> = inner.split(',').collect();
     let mut pos = open + 1;
-    for part in inner.split(',') {
+    for (index, part) in parts.iter().enumerate() {
         let lead = part.len() - part.trim_start().len();
         let start = pos + lead;
-        let name = part.trim();
-        let span = Span::new(line_offset + start, line_offset + start + name.len().max(1));
+        let trimmed = part.trim();
+        let (name, is_rest) = match trimmed.strip_suffix("...") {
+            Some(name) => (name.trim_end(), true),
+            None => (trimmed, false),
+        };
+        let span = Span::new(
+            line_offset + start,
+            line_offset + start + trimmed.len().max(1),
+        );
         if take_ident(name) != name || name.is_empty() {
             return Err(Diagnostic::new("expected a parameter name", span));
         }
@@ -234,14 +243,23 @@ fn parse_params(
                 span,
             ));
         }
-        if params.iter().any(|p| p == name) {
+        if names.iter().any(|p| p == name) {
             return Err(Diagnostic::new(
                 format!("duplicate parameter '{}'", name),
                 span,
             ));
         }
-        params.push(name.to_string());
+        if is_rest {
+            if index + 1 != parts.len() {
+                return Err(Diagnostic::new(
+                    "only the last parameter can be variadic",
+                    span,
+                ));
+            }
+            variadic = true;
+        }
+        names.push(name.to_string());
         pos += part.len() + 1;
     }
-    Ok((params, close + 1))
+    Ok((Params { names, variadic }, close + 1))
 }

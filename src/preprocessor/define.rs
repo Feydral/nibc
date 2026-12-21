@@ -13,8 +13,20 @@ pub fn is_ident_continue(byte: u8) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Params {
+    pub names: Vec<String>,
+    pub variadic: bool,
+}
+
+impl Params {
+    fn fixed(&self) -> usize {
+        self.names.len() - self.variadic as usize
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Define {
-    params: Option<Vec<String>>,
+    params: Option<Params>,
     body: String,
 }
 
@@ -47,7 +59,7 @@ impl Defines {
     pub fn define(
         &mut self,
         name: &str,
-        params: Option<Vec<String>>,
+        params: Option<Params>,
         body: &str,
         name_span: Span,
     ) -> Result<(), Diagnostic> {
@@ -143,17 +155,24 @@ impl Defines {
                     out.push_str(word);
                     continue;
                 };
-                if params.is_empty() && args.len() == 1 && args[0].is_empty() {
+                let fixed = params.fixed();
+                if fixed == 0 && args.len() == 1 && args[0].is_empty() {
                     args.clear();
                 }
                 let span = loc.span(start, end);
-                if args.len() != params.len() {
+                let wrong_count = if params.variadic {
+                    args.len() < fixed
+                } else {
+                    args.len() != fixed
+                };
+                if wrong_count {
                     errors.push(Diagnostic::new(
                         format!(
-                            "macro '{}' expects {} argument{}, found {}",
+                            "macro '{}' expects {}{} argument{}, found {}",
                             word,
-                            params.len(),
-                            if params.len() == 1 { "" } else { "s" },
+                            if params.variadic { "at least " } else { "" },
+                            fixed,
+                            plural(fixed),
                             args.len()
                         ),
                         span,
@@ -169,7 +188,15 @@ impl Defines {
                     self.expand(arg, &mut result, active, Loc::Fixed(span), errors);
                     expanded.push(result);
                 }
-                let body = substitute(&define.body, params, &expanded);
+                let body = match substitute(&define.body, params, &expanded) {
+                    Ok(body) => body,
+                    Err(message) => {
+                        errors.push(Diagnostic::new(message, span));
+                        out.push_str(&text[start..end]);
+                        i = end;
+                        continue;
+                    }
+                };
                 active.push(name);
                 self.expand(&body, out, active, Loc::Fixed(span), errors);
                 active.pop();
@@ -215,7 +242,20 @@ fn parse_call(text: &str, open: usize) -> Option<(Vec<&str>, usize)> {
     None
 }
 
-fn substitute(body: &str, params: &[String], args: &[String]) -> String {
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+fn substitute(body: &str, params: &Params, args: &[String]) -> Result<String, String> {
+    let fixed = params.fixed();
+    let fixed_names = &params.names[..fixed];
+    let rest_name = if params.variadic {
+        Some(params.names[fixed].as_str())
+    } else {
+        None
+    };
+    let rest = &args[fixed..];
+
     let bytes = body.as_bytes();
     let mut out = String::new();
     let mut i = 0;
@@ -227,9 +267,60 @@ fn substitute(body: &str, params: &[String], args: &[String]) -> String {
                 i += 1;
             }
             let word = &body[start..i];
-            match params.iter().position(|p| p == word) {
-                Some(n) if is_ident_start(byte) => out.push_str(&args[n]),
-                _ => out.push_str(word),
+            if !is_ident_start(byte) {
+                out.push_str(word);
+            } else if Some(word) == rest_name {
+                if bytes.get(i) == Some(&b'.')
+                    && bytes.get(i + 1).is_some_and(|&b| is_ident_start(b))
+                {
+                    let member_start = i + 1;
+                    let mut member_end = member_start;
+                    while member_end < bytes.len() && is_ident_continue(bytes[member_end]) {
+                        member_end += 1;
+                    }
+                    let member = &body[member_start..member_end];
+                    if member != "length" {
+                        return Err(format!(
+                            "unknown member '{}' of '{}', only '.length' exists",
+                            member, word
+                        ));
+                    }
+                    out.push_str(&rest.len().to_string());
+                    i = member_end;
+                } else if bytes.get(i) == Some(&b'[') {
+                    let Some(close) = body[i..].find(']') else {
+                        return Err(format!("missing ']' after '{}['", word));
+                    };
+                    let inner = body[i + 1..i + close].trim();
+                    let value = match fixed_names.iter().position(|p| p == inner) {
+                        Some(n) => args[n].trim(),
+                        None => inner,
+                    };
+                    let Ok(index) = value.parse::<usize>() else {
+                        return Err(format!(
+                            "the index of '{}' must be a constant number, found '{}'",
+                            word, value
+                        ));
+                    };
+                    let Some(item) = rest.get(index) else {
+                        return Err(format!(
+                            "index {} is out of range, '{}' has {} argument{}",
+                            index,
+                            word,
+                            rest.len(),
+                            plural(rest.len())
+                        ));
+                    };
+                    out.push_str(item);
+                    i += close + 1;
+                } else {
+                    out.push_str(&rest.join(", "));
+                }
+            } else {
+                match fixed_names.iter().position(|p| p == word) {
+                    Some(n) => out.push_str(&args[n]),
+                    None => out.push_str(word),
+                }
             }
         } else {
             let c = body[i..].chars().next().unwrap();
@@ -237,5 +328,5 @@ fn substitute(body: &str, params: &[String], args: &[String]) -> String {
             i += c.len_utf8();
         }
     }
-    out
+    Ok(out)
 }
