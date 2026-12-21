@@ -93,7 +93,24 @@ impl Defines {
         out: &mut String,
         errors: &mut Vec<Diagnostic>,
     ) {
-        self.expand(line, out, &mut Vec::new(), Loc::Line(line_offset), errors);
+        let pending = self.expand(line, out, &mut Vec::new(), Loc::Line(line_offset), errors);
+        if let Some((name, _)) = pending {
+            out.push_str(name);
+        }
+    }
+
+    fn expand_to_string<'a>(
+        &'a self,
+        text: &str,
+        active: &mut Vec<&'a str>,
+        loc: Loc,
+        errors: &mut Vec<Diagnostic>,
+    ) -> String {
+        let mut result = String::new();
+        if let Some((name, _)) = self.expand(text, &mut result, active, loc, errors) {
+            result.push_str(name);
+        }
+        result
     }
 
     fn expand<'a>(
@@ -103,14 +120,14 @@ impl Defines {
         active: &mut Vec<&'a str>,
         loc: Loc,
         errors: &mut Vec<Diagnostic>,
-    ) {
+    ) -> Option<Pending<'a>> {
         let bytes = text.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
             let byte = bytes[i];
             if byte == b'/' && bytes.get(i + 1) == Some(&b'/') {
                 out.push_str(&text[i..]);
-                return;
+                return None;
             }
             if is_ident_start(byte) {
                 let start = i;
@@ -130,77 +147,80 @@ impl Defines {
                     out.push_str(word);
                     continue;
                 };
+                let name = name.as_str();
 
-                let Some(params) = &define.params else {
-                    let here = Loc::Fixed(loc.span(start, i));
-                    active.push(name);
-                    self.expand(&define.body, out, active, here, errors);
-                    active.pop();
-                    continue;
-                };
-
-                let mut open = i;
-                while open < bytes.len() && (bytes[open] == b' ' || bytes[open] == b'\t') {
-                    open += 1;
-                }
-                if bytes.get(open) != Some(&b'(') {
-                    out.push_str(word);
-                    continue;
-                }
-                let Some((mut args, end)) = parse_call(text, open) else {
-                    errors.push(Diagnostic::new(
-                        format!("missing ')' in call to macro '{}'", word),
-                        loc.span(start, i),
-                    ));
-                    out.push_str(word);
-                    continue;
-                };
-                let fixed = params.fixed();
-                if fixed == 0 && args.len() == 1 && args[0].is_empty() {
-                    args.clear();
-                }
-                let span = loc.span(start, end);
-                let wrong_count = if params.variadic {
-                    args.len() < fixed
-                } else {
-                    args.len() != fixed
-                };
-                if wrong_count {
-                    errors.push(Diagnostic::new(
-                        format!(
-                            "macro '{}' expects {}{} argument{}, found {}",
-                            word,
-                            if params.variadic { "at least " } else { "" },
-                            fixed,
-                            plural(fixed),
-                            args.len()
-                        ),
-                        span,
-                    ));
-                    out.push_str(&text[start..end]);
-                    i = end;
-                    continue;
-                }
-
-                let mut expanded = Vec::new();
-                for arg in &args {
-                    let mut result = String::new();
-                    self.expand(arg, &mut result, active, Loc::Fixed(span), errors);
-                    expanded.push(result);
-                }
-                let body = match substitute(&define.body, params, &expanded) {
-                    Ok(body) => body,
-                    Err(message) => {
-                        errors.push(Diagnostic::new(message, span));
-                        out.push_str(&text[start..end]);
+                let mut pending = match &define.params {
+                    None => {
+                        let here = Loc::Fixed(loc.span(start, i));
+                        active.push(name);
+                        let pending = self.expand(&define.body, out, active, here, errors);
+                        active.pop();
+                        pending
+                    }
+                    Some(params) => {
+                        let open = skip_blanks(bytes, i);
+                        if bytes.get(open) != Some(&b'(') {
+                            if open >= bytes.len() {
+                                return Some((name, define));
+                            }
+                            out.push_str(word);
+                            continue;
+                        }
+                        let Some((args, end)) = parse_call(text, open) else {
+                            errors.push(Diagnostic::new(
+                                format!("missing ')' in call to macro '{}'", word),
+                                loc.span(start, i),
+                            ));
+                            out.push_str(word);
+                            continue;
+                        };
+                        let span = loc.span(start, end);
+                        let original = &text[start..end];
                         i = end;
-                        continue;
+                        self.call(
+                            name, define, params, args, original, span, out, active, errors,
+                        )
                     }
                 };
-                active.push(name);
-                self.expand(&body, out, active, Loc::Fixed(span), errors);
-                active.pop();
-                i = end;
+
+                while let Some((pending_name, pending_define)) = pending.take() {
+                    let Some(params) = &pending_define.params else {
+                        out.push_str(pending_name);
+                        break;
+                    };
+                    let open = skip_blanks(bytes, i);
+                    if bytes.get(open) == Some(&b'(') {
+                        match parse_call(text, open) {
+                            Some((args, end)) => {
+                                let span = loc.span(start, end);
+                                let original = &text[start..end];
+                                i = end;
+                                pending = self.call(
+                                    pending_name,
+                                    pending_define,
+                                    params,
+                                    args,
+                                    original,
+                                    span,
+                                    out,
+                                    active,
+                                    errors,
+                                );
+                            }
+                            None => {
+                                errors.push(Diagnostic::new(
+                                    format!("missing ')' in call to macro '{}'", pending_name),
+                                    loc.span(start, i),
+                                ));
+                                out.push_str(pending_name);
+                            }
+                        }
+                    } else if open >= bytes.len() {
+                        return Some((pending_name, pending_define));
+                    } else {
+                        out.push_str(pending_name);
+                    }
+                }
             } else if byte.is_ascii_digit() {
                 let start = i;
                 while i < bytes.len() && is_ident_continue(bytes[i]) {
@@ -213,7 +233,72 @@ impl Defines {
                 i += c.len_utf8();
             }
         }
+        None
     }
+
+    fn call<'a>(
+        &'a self,
+        name: &'a str,
+        define: &'a Define,
+        params: &Params,
+        mut args: Vec<&str>,
+        original: &str,
+        span: Span,
+        out: &mut String,
+        active: &mut Vec<&'a str>,
+        errors: &mut Vec<Diagnostic>,
+    ) -> Option<Pending<'a>> {
+        let fixed = params.fixed();
+        if fixed == 0 && args.len() == 1 && args[0].is_empty() {
+            args.clear();
+        }
+        let wrong_count = if params.variadic {
+            args.len() < fixed
+        } else {
+            args.len() != fixed
+        };
+        if wrong_count {
+            errors.push(Diagnostic::new(
+                format!(
+                    "macro '{}' expects {}{} argument{}, found {}",
+                    name,
+                    if params.variadic { "at least " } else { "" },
+                    fixed,
+                    plural(fixed),
+                    args.len()
+                ),
+                span,
+            ));
+            out.push_str(original);
+            return None;
+        }
+
+        let mut expanded = Vec::new();
+        for arg in &args {
+            expanded.push(self.expand_to_string(arg, active, Loc::Fixed(span), errors));
+        }
+        let body = match substitute(&define.body, params, &expanded) {
+            Ok(body) => body,
+            Err(message) => {
+                errors.push(Diagnostic::new(message, span));
+                out.push_str(original);
+                return None;
+            }
+        };
+        active.push(name);
+        let pending = self.expand(&body, out, active, Loc::Fixed(span), errors);
+        active.pop();
+        pending
+    }
+}
+
+type Pending<'a> = (&'a str, &'a Define);
+
+fn skip_blanks(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    i
 }
 
 fn parse_call(text: &str, open: usize) -> Option<(Vec<&str>, usize)> {

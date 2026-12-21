@@ -1,0 +1,8 @@
+#define LIB_ADD(a, b) ((a) + (b))
+#define ADD LIB_ADD
+
+main {
+    uint8 a = ADD(1);
+    uint8 b = ADD(1, 2, 3);
+    uint8 c = ADD(1, 2;
+}

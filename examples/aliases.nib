@@ -1,0 +1,31 @@
+#define LIB_ADD(a, b) ((a) + (b))
+#define LIB_MAX 10
+
+#define ADD LIB_ADD
+#define PLUS ADD
+#define LIMIT LIB_MAX
+#define NAME(a, b) LIB_ADD(a, b)
+#define MAKE_ADD() LIB_ADD
+
+#define LIB_SWAP(t, a, b) {
+    t tmp = a;
+    a = b;
+    b = tmp;
+}
+#define SWAP LIB_SWAP
+
+#define LIB_FIRST(items...) items[0]
+#define FIRST LIB_FIRST
+
+main {
+    uint8 a = ADD(1, 2);
+    uint8 b = PLUS(3, 4);
+    uint8 c = NAME(5, 6);
+    uint8 d = ADD (7, 8);
+    uint8 e = LIMIT;
+    uint8 f = FIRST(9, 8);
+    uint8 g = MAKE_ADD()(1, 2);
+    uint8 h = ADD(PLUS(1, 2), ADD(3, 4)) + ADD(5, 6);
+    SWAP(uint8, a, b)
+    return;
+}
