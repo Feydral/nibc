@@ -1,4 +1,4 @@
-use super::define::{Defines, is_ident_continue, is_ident_start};
+use crate::preprocessor::define::{Defines, is_ident_continue, is_ident_start};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
