@@ -1,0 +1,6 @@
+#define MAX 10
+#undef
+#undef 1
+#undef A B
+#undef MAX(x)
+main {}

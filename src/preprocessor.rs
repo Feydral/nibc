@@ -184,6 +184,7 @@ fn directive(
 
     match word {
         "define" => define_directive(defines, content, line_offset, word_pos + word.len(), span),
+        "undef" => undef_directive(defines, content, line_offset, word_pos + word.len(), span),
         _ => Err(Diagnostic::new(
             format!(
                 "unknown directive '{}'",
@@ -230,6 +231,38 @@ fn define_directive(
         }));
     }
     defines.define(name, params, body, name_span)?;
+    Ok(None)
+}
+
+fn undef_directive(
+    defines: &mut Defines,
+    content: &str,
+    line_offset: usize,
+    rest_pos: usize,
+    directive_span: Span,
+) -> Result<Option<PendingBlock>, Diagnostic> {
+    let rest = strip_comment(&content[rest_pos..]);
+    let name_pos = rest_pos + (rest.len() - rest.trim_start().len());
+    let name = take_ident(&content[name_pos..]);
+    if name.is_empty() {
+        return Err(
+            Diagnostic::new("expected a name after #undef", directive_span)
+                .with_help("write it like this: #undef NAME"),
+        );
+    }
+
+    let after = name_pos + name.len();
+    let tail = strip_comment(&content[after..]);
+    let extra = tail.trim();
+    if !extra.is_empty() {
+        let start = line_offset + after + (tail.len() - tail.trim_start().len());
+        return Err(Diagnostic::new(
+            "unexpected text after #undef NAME",
+            Span::new(start, start + extra.len()),
+        ));
+    }
+
+    defines.undefine(name);
     Ok(None)
 }
 

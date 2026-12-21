@@ -56,6 +56,10 @@ impl Defines {
         }
     }
 
+    pub fn undefine(&mut self, name: &str) {
+        self.map.remove(name);
+    }
+
     pub fn is_defined(&self, name: &str) -> bool {
         self.map.contains_key(name)
     }

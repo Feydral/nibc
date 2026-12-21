@@ -1,0 +1,38 @@
+#define DEBUG
+#define MAX 10
+#define LIMIT MAX
+#define ADD(a, b) ((a) + (b))
+
+#undef DEBUG
+#ifdef DEBUG
+#define WRONG 1
+#else
+#define RIGHT 1
+#endif
+
+#ifdef NEVER_DEFINED
+#undef LIMIT
+#endif
+
+main {
+    uint8 a = MAX;
+    uint8 b = ADD(1, 2);
+#undef MAX
+#define MAX 20
+#undef ADD
+#define ADD(x, y, z) ((x) + (y) + (z))
+    uint8 c = MAX;
+    uint8 d = LIMIT;
+    uint8 e = ADD(1, 2, 3);
+#undef NEVER_DEFINED
+#undef MAX
+#ifdef MAX
+    uint8 stillDefined = 1;
+#else
+    uint8 gone = 1;
+#endif
+#ifdef RIGHT && !WRONG && !DEBUG
+    uint8 ok = 1;
+#endif
+    return;
+}
