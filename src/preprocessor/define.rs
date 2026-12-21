@@ -56,6 +56,10 @@ impl Defines {
         }
     }
 
+    pub fn is_defined(&self, name: &str) -> bool {
+        self.map.contains_key(name)
+    }
+
     pub fn define(
         &mut self,
         name: &str,
@@ -236,6 +240,7 @@ impl Defines {
         None
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn call<'a>(
         &'a self,
         name: &'a str,

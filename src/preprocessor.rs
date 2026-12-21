@@ -1,3 +1,4 @@
+mod condition;
 mod define;
 
 use crate::lexer::keyword::Keyword;
@@ -17,21 +18,45 @@ pub fn preprocess(text: &str) -> Result<String, Vec<Diagnostic>> {
     let mut out = String::with_capacity(text.len());
     let mut offset = 0;
     let mut lines = text.split_inclusive('\n');
+    let mut stack: Vec<Frame> = Vec::new();
 
     while let Some(line) = lines.next() {
         let (content, ending) = split_ending(line);
         let trimmed = content.trim_start();
         let line_offset = offset;
         offset += line.len();
+        let active = is_active(&stack);
 
         if !trimmed.starts_with('#') {
-            defines.expand_line(content, line_offset, &mut out, &mut diagnostics);
+            if active {
+                defines.expand_line(content, line_offset, &mut out, &mut diagnostics);
+            }
             out.push_str(ending);
             continue;
         }
 
         out.push_str(ending);
         let indent = content.len() - trimmed.len();
+        let (word, word_pos) = directive_word(content, indent);
+        if matches!(word, "ifdef" | "elifdef" | "else" | "endif") {
+            let span = Span::new(line_offset + indent, line_offset + word_pos + word.len());
+            let after = word_pos + word.len();
+            if let Err(diagnostic) = conditional(
+                &mut stack,
+                &defines,
+                word,
+                content,
+                after,
+                line_offset,
+                span,
+            ) {
+                diagnostics.push(diagnostic);
+            }
+            continue;
+        }
+        if !active {
+            continue;
+        }
         match directive(&mut defines, content, line_offset, indent) {
             Ok(None) => {}
             Ok(Some(block)) => {
@@ -56,6 +81,13 @@ pub fn preprocess(text: &str) -> Result<String, Vec<Diagnostic>> {
                 }
             }
         }
+    }
+
+    for frame in &stack {
+        diagnostics.push(Diagnostic::new(
+            "'#ifdef' is never closed, expected '#endif'",
+            frame.span,
+        ));
     }
 
     if diagnostics.is_empty() {
@@ -262,4 +294,104 @@ fn parse_params(
         pos += part.len() + 1;
     }
     Ok((Params { names, variadic }, close + 1))
+}
+
+struct Frame {
+    parent_active: bool,
+    active: bool,
+    taken: bool,
+    seen_else: bool,
+    span: Span,
+}
+
+fn is_active(stack: &[Frame]) -> bool {
+    stack.last().is_none_or(|frame| frame.active)
+}
+
+fn directive_word(content: &str, indent: usize) -> (&str, usize) {
+    let after_hash = &content[indent + 1..];
+    let word_pos = indent + 1 + (after_hash.len() - after_hash.trim_start().len());
+    (take_ident(&content[word_pos..]), word_pos)
+}
+
+fn conditional(
+    stack: &mut Vec<Frame>,
+    defines: &Defines,
+    word: &str,
+    content: &str,
+    after: usize,
+    line_offset: usize,
+    span: Span,
+) -> Result<(), Diagnostic> {
+    let rest = strip_comment(&content[after..]);
+    let base = line_offset + after;
+
+    match word {
+        "ifdef" => {
+            let parent_active = is_active(stack);
+            let result = if parent_active {
+                condition::evaluate(rest, base, defines, word, span)
+            } else {
+                Ok(false)
+            };
+            let value = result.as_ref().copied().unwrap_or(false);
+            stack.push(Frame {
+                parent_active,
+                active: value,
+                taken: value,
+                seen_else: false,
+                span,
+            });
+            result.map(|_| ())
+        }
+        "elifdef" => {
+            let Some(frame) = stack.last_mut() else {
+                return Err(Diagnostic::new(
+                    "'#elifdef' without a matching '#ifdef'",
+                    span,
+                ));
+            };
+            if frame.seen_else {
+                return Err(Diagnostic::new("'#elifdef' after '#else'", span));
+            }
+            if !frame.parent_active {
+                return Ok(());
+            }
+            let result = condition::evaluate(rest, base, defines, word, span);
+            let value = result.as_ref().copied().unwrap_or(false);
+            frame.active = !frame.taken && value;
+            frame.taken |= frame.active;
+            result.map(|_| ())
+        }
+        "else" | "endif" => {
+            let extra = rest.trim();
+            let extra_error = (!extra.is_empty()).then(|| {
+                let lead = rest.len() - rest.trim_start().len();
+                Diagnostic::new(
+                    format!("unexpected text after '#{}'", word),
+                    Span::new(base + lead, base + lead + extra.len()),
+                )
+            });
+            if word == "endif" {
+                if stack.pop().is_none() {
+                    return Err(Diagnostic::new(
+                        "'#endif' without a matching '#ifdef'",
+                        span,
+                    ));
+                }
+            } else {
+                let Some(frame) = stack.last_mut() else {
+                    return Err(Diagnostic::new("'#else' without a matching '#ifdef'", span));
+                };
+                if frame.seen_else {
+                    return Err(Diagnostic::new("duplicate '#else'", span));
+                }
+                frame.active = frame.parent_active && !frame.taken;
+                frame.taken = true;
+                frame.seen_else = true;
+            }
+            extra_error.map_or(Ok(()), Err)
+        }
+        _ => Ok(()),
+    }
 }

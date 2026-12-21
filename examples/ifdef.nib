@@ -1,0 +1,48 @@
+#define DEBUG
+#define MAX_PLAYERS 100
+#define RELEASE false
+#define PLATFORM_PC
+
+#ifdef PLATFORM_PC && !PLATFORM_CONSOLE
+#define SCREEN_WIDTH 256
+#elifdef PLATFORM_CONSOLE
+#define SCREEN_WIDTH 160
+#else
+#define SCREEN_WIDTH 128
+#endif
+
+#ifdef NEVER_DEFINED
+#define LEAK 1
+#unknown directive in skipped code
+this is not even valid code (
+#endif
+
+#define ADD(a, b) ((a) + (b))
+
+main {
+    uint16 width = SCREEN_WIDTH;
+#ifdef DEBUG
+    uint8 debug = 1;
+#else
+    uint8 debug = 0;
+#endif
+#ifdef RELEASE
+    uint8 releaseIsDefined = 1;
+#endif
+#ifdef (DEBUG || NEVER_DEFINED) && MAX_PLAYERS && ADD
+    uint8 combined = 1;
+#endif
+#ifdef LEAK
+    uint8 leaked = 1;
+#else
+    uint8 leaked = 0;
+#endif
+#ifdef DEBUG
+#ifdef !RELEASE
+    uint8 neverHere = 1;
+#elifdef RELEASE
+    uint8 nested = 1;
+#endif
+#endif
+    return;
+}
