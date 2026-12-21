@@ -1,5 +1,6 @@
 mod define;
 
+use crate::lexer::keyword::Keyword;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 use define::{Defines, is_ident_continue, is_ident_start};
@@ -19,7 +20,7 @@ pub fn preprocess(text: &str) -> Result<String, Vec<Diagnostic>> {
                 diagnostics.push(diagnostic);
             }
         } else {
-            defines.expand_line(content, &mut out);
+            defines.expand_line(content, offset, &mut out, &mut diagnostics);
         }
         out.push_str(ending);
         offset += line.len();
@@ -97,14 +98,63 @@ fn define_directive(
     }
     let name_span = Span::new(line_offset + name_pos, line_offset + name_pos + name.len());
 
-    let body_pos = name_pos + name.len();
-    let raw = &content[body_pos..];
-    if raw.starts_with('(') {
-        return Err(Diagnostic::new("macros are not supported yet", name_span));
+    let mut body_pos = name_pos + name.len();
+    let mut params = None;
+    if content[body_pos..].starts_with('(') {
+        let (list, end) = parse_params(content, body_pos, line_offset)?;
+        params = Some(list);
+        body_pos = end;
     }
+
+    let raw = &content[body_pos..];
     let raw = match raw.find("//") {
         Some(i) => &raw[..i],
         None => raw,
     };
-    defines.define(name, raw.trim(), name_span)
+    defines.define(name, params, raw.trim(), name_span)
+}
+
+fn parse_params(
+    content: &str,
+    open: usize,
+    line_offset: usize,
+) -> Result<(Vec<String>, usize), Diagnostic> {
+    let Some(close_rel) = content[open..].find(')') else {
+        return Err(Diagnostic::new(
+            "missing ')' after macro parameters",
+            Span::new(line_offset + open, line_offset + open + 1),
+        ));
+    };
+    let close = open + close_rel;
+    let inner = &content[open + 1..close];
+    let mut params: Vec<String> = Vec::new();
+    if inner.trim().is_empty() {
+        return Ok((params, close + 1));
+    }
+
+    let mut pos = open + 1;
+    for part in inner.split(',') {
+        let lead = part.len() - part.trim_start().len();
+        let start = pos + lead;
+        let name = part.trim();
+        let span = Span::new(line_offset + start, line_offset + start + name.len().max(1));
+        if take_ident(name) != name || name.is_empty() {
+            return Err(Diagnostic::new("expected a parameter name", span));
+        }
+        if Keyword::from_text(name).is_some() {
+            return Err(Diagnostic::new(
+                format!("cannot use the keyword '{}' as a parameter name", name),
+                span,
+            ));
+        }
+        if params.iter().any(|p| p == name) {
+            return Err(Diagnostic::new(
+                format!("duplicate parameter '{}'", name),
+                span,
+            ));
+        }
+        params.push(name.to_string());
+        pos += part.len() + 1;
+    }
+    Ok((params, close + 1))
 }
