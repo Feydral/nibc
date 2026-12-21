@@ -1,0 +1,6 @@
+#define CENTER 16
+
+struct Point {
+    uint8 x,
+    uint8 y,
+}

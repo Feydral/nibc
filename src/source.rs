@@ -5,6 +5,13 @@ pub struct SourceFile {
     pub name: String,
     pub text: String,
     line_starts: Vec<usize>,
+    origins: Vec<Origin>,
+}
+
+pub struct Origin {
+    pub line: usize,
+    pub name: String,
+    pub source_line: usize,
 }
 
 impl SourceFile {
@@ -19,6 +26,22 @@ impl SourceFile {
             name,
             text,
             line_starts,
+            origins: Vec::new(),
+        }
+    }
+
+    pub fn with_origins(name: String, text: String, origins: Vec<Origin>) -> Self {
+        SourceFile {
+            origins,
+            ..SourceFile::new(name, text)
+        }
+    }
+
+    pub fn location(&self, line: usize) -> (&str, usize) {
+        let index = self.origins.partition_point(|origin| origin.line <= line);
+        match self.origins[..index].last() {
+            Some(origin) => (&origin.name, origin.source_line + line - origin.line),
+            None => (&self.name, line),
         }
     }
 

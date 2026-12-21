@@ -1,5 +1,6 @@
 use std::io::{self, IsTerminal};
 use std::process::exit;
+use std::rc::Rc;
 use std::{env, fs};
 
 use nibc::lexer::tokenize;
@@ -35,13 +36,16 @@ fn main() {
         }
     };
 
-    let original = SourceFile::new(path.clone(), text);
-    let processed = match preprocess(&original.text) {
-        Ok(processed) => processed,
-        Err(diagnostics) => report(&original, &diagnostics),
+    let file = match preprocess(Rc::new(SourceFile::new(path, text))) {
+        Ok(file) => file,
+        Err(reports) => {
+            let color = use_color();
+            for entry in reports {
+                eprintln!("{}\n", render(&entry.file, &entry.diagnostic, color));
+            }
+            exit(1);
+        }
     };
-
-    let file = SourceFile::new(path, processed);
     let (tokens, diagnostics) = tokenize(&file.text);
     if !diagnostics.is_empty() {
         report(&file, &diagnostics);

@@ -39,7 +39,8 @@ fn paint(text: &str, style: &str, color: bool) -> String {
 pub fn render(file: &SourceFile, diagnostic: &Diagnostic, color: bool) -> String {
     let (line, col) = file.line_col(diagnostic.span.start);
     let line_text = file.line_text(line);
-    let pad = " ".repeat(line.to_string().len());
+    let (name, source_line) = file.location(line);
+    let pad = " ".repeat(source_line.to_string().len());
 
     let available = line_text.chars().count().saturating_sub(col - 1);
     let span_chars = file.text[diagnostic.span.start..diagnostic.span.end]
@@ -65,14 +66,14 @@ pub fn render(file: &SourceFile, diagnostic: &Diagnostic, color: bool) -> String
         "{}{} {}:{}:{}\n",
         pad,
         paint("-->", LINE, color),
-        file.name,
-        line,
+        name,
+        source_line,
         col
     ));
     out.push_str(&format!("{} {}\n", pad, bar));
     out.push_str(&format!(
         "{} {} {}\n",
-        paint(&line.to_string(), LINE, color),
+        paint(&source_line.to_string(), LINE, color),
         bar,
         line_text
     ));

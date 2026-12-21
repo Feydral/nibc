@@ -1,0 +1,8 @@
+#include <ping.nib>
+
+bool isOdd(uint8 n) {
+    if (n == 0) {
+        return false;
+    }
+    return isEven(n - 1);
+}

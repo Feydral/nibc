@@ -1,9 +1,16 @@
 mod condition;
 mod define;
+mod include;
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::lexer::keyword::Keyword;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
+use crate::source::{Origin, SourceFile};
 use define::{Defines, Params, is_ident_continue, is_ident_start};
 
 struct PendingBlock {
@@ -12,89 +19,211 @@ struct PendingBlock {
     name_span: Span,
 }
 
-pub fn preprocess(text: &str) -> Result<String, Vec<Diagnostic>> {
-    let mut defines = Defines::new();
-    let mut diagnostics = Vec::new();
-    let mut out = String::with_capacity(text.len());
-    let mut offset = 0;
-    let mut lines = text.split_inclusive('\n');
-    let mut stack: Vec<Frame> = Vec::new();
+pub struct Report {
+    pub file: Rc<SourceFile>,
+    pub diagnostic: Diagnostic,
+}
 
-    while let Some(line) = lines.next() {
-        let (content, ending) = split_ending(line);
-        let trimmed = content.trim_start();
-        let line_offset = offset;
-        offset += line.len();
-        let active = is_active(&stack);
+pub fn preprocess(main: Rc<SourceFile>) -> Result<SourceFile, Vec<Report>> {
+    let path = Path::new(&main.name);
+    let mut preprocessor = Preprocessor {
+        root: path.parent().unwrap_or(Path::new("")).to_path_buf(),
+        included: HashSet::new(),
+        defines: Defines::new(),
+        out: String::with_capacity(main.text.len()),
+        lines: 0,
+        origins: Vec::new(),
+        reports: Vec::new(),
+    };
+    if let Ok(canonical) = fs::canonicalize(path) {
+        preprocessor.included.insert(canonical);
+    }
+    preprocessor.file(&main);
 
-        if !trimmed.starts_with('#') {
-            if active {
-                defines.expand_line(content, line_offset, &mut out, &mut diagnostics);
+    if preprocessor.reports.is_empty() {
+        Ok(SourceFile::with_origins(
+            main.name.clone(),
+            preprocessor.out,
+            preprocessor.origins,
+        ))
+    } else {
+        Err(preprocessor.reports)
+    }
+}
+
+struct Preprocessor {
+    root: PathBuf,
+    included: HashSet<PathBuf>,
+    defines: Defines,
+    out: String,
+    lines: usize,
+    origins: Vec<Origin>,
+    reports: Vec<Report>,
+}
+
+impl Preprocessor {
+    fn origin(&mut self, file: &SourceFile, source_line: usize) {
+        self.origins.push(Origin {
+            line: self.lines + 1,
+            name: file.name.clone(),
+            source_line,
+        });
+    }
+
+    fn end_line(&mut self, ending: &str) {
+        self.out.push_str(ending);
+        if !ending.is_empty() {
+            self.lines += 1;
+        }
+    }
+
+    fn report(&mut self, file: &Rc<SourceFile>, diagnostics: &mut Vec<Diagnostic>) {
+        self.reports
+            .extend(diagnostics.drain(..).map(|diagnostic| Report {
+                file: Rc::clone(file),
+                diagnostic,
+            }));
+    }
+
+    fn file(&mut self, file: &Rc<SourceFile>) {
+        let mut diagnostics = Vec::new();
+        let mut offset = 0;
+        let mut line_number = 0;
+        let mut lines = file.text.split_inclusive('\n');
+        let mut stack: Vec<Frame> = Vec::new();
+        self.origin(file, 1);
+
+        while let Some(line) = lines.next() {
+            let (content, ending) = split_ending(line);
+            let trimmed = content.trim_start();
+            let line_offset = offset;
+            offset += line.len();
+            line_number += 1;
+            let active = is_active(&stack);
+
+            if !trimmed.starts_with('#') {
+                if active {
+                    self.defines
+                        .expand_line(content, line_offset, &mut self.out, &mut diagnostics);
+                }
+                self.end_line(ending);
+                continue;
             }
-            out.push_str(ending);
-            continue;
-        }
 
-        out.push_str(ending);
-        let indent = content.len() - trimmed.len();
-        let (word, word_pos) = directive_word(content, indent);
-        if matches!(word, "ifdef" | "elifdef" | "else" | "endif") {
-            let span = Span::new(line_offset + indent, line_offset + word_pos + word.len());
-            let after = word_pos + word.len();
-            if let Err(diagnostic) = conditional(
-                &mut stack,
-                &defines,
-                word,
-                content,
-                after,
-                line_offset,
-                span,
-            ) {
-                diagnostics.push(diagnostic);
-            }
-            continue;
-        }
-        if !active {
-            continue;
-        }
-        match directive(&mut defines, content, line_offset, indent) {
-            Ok(None) => {}
-            Ok(Some(block)) => {
-                match read_block(&mut lines, &mut out, &mut offset, &mut diagnostics) {
-                    Some(body) => {
-                        if let Err(diagnostic) =
-                            defines.define(&block.name, block.params, &body, block.name_span)
-                        {
+            let indent = content.len() - trimmed.len();
+            let (word, word_pos) = directive_word(content, indent);
+            if active && word == "include" {
+                self.report(file, &mut diagnostics);
+                match include::parse(content, line_offset, indent, word_pos + word.len()) {
+                    Ok(target) => {
+                        if let Err(diagnostic) = self.include(target) {
                             diagnostics.push(diagnostic);
                         }
                     }
-                    None => diagnostics.push(Diagnostic::new(
-                        format!("missing '}}' to close the block of '{}'", block.name),
-                        block.name_span,
-                    )),
+                    Err(diagnostic) => diagnostics.push(diagnostic),
                 }
+                self.origin(file, line_number);
+                self.end_line(ending);
+                continue;
             }
-            Err(diagnostic) => {
-                diagnostics.push(diagnostic);
-                if opens_block(content) {
-                    read_block(&mut lines, &mut out, &mut offset, &mut diagnostics);
+
+            self.end_line(ending);
+            if matches!(word, "ifdef" | "elifdef" | "else" | "endif") {
+                let span = Span::new(line_offset + indent, line_offset + word_pos + word.len());
+                let after = word_pos + word.len();
+                if let Err(diagnostic) = conditional(
+                    &mut stack,
+                    &self.defines,
+                    word,
+                    content,
+                    after,
+                    line_offset,
+                    span,
+                ) {
+                    diagnostics.push(diagnostic);
+                }
+                continue;
+            }
+            if !active {
+                continue;
+            }
+            match directive(&mut self.defines, content, line_offset, indent) {
+                Ok(None) => {}
+                Ok(Some(block)) => {
+                    let before = offset;
+                    let body = read_block(&mut lines, &mut self.out, &mut offset, &mut diagnostics);
+                    let consumed = count_lines(&file.text[before..offset]);
+                    line_number += consumed;
+                    self.lines += consumed;
+                    match body {
+                        Some(body) => {
+                            if let Err(diagnostic) = self.defines.define(
+                                &block.name,
+                                block.params,
+                                &body,
+                                block.name_span,
+                            ) {
+                                diagnostics.push(diagnostic);
+                            }
+                        }
+                        None => diagnostics.push(Diagnostic::new(
+                            format!("missing '}}' to close the block of '{}'", block.name),
+                            block.name_span,
+                        )),
+                    }
+                }
+                Err(diagnostic) => {
+                    diagnostics.push(diagnostic);
+                    if opens_block(content) {
+                        let before = offset;
+                        read_block(&mut lines, &mut self.out, &mut offset, &mut diagnostics);
+                        let consumed = count_lines(&file.text[before..offset]);
+                        line_number += consumed;
+                        self.lines += consumed;
+                    }
                 }
             }
         }
+
+        for frame in &stack {
+            diagnostics.push(Diagnostic::new(
+                "'#ifdef' is never closed, expected '#endif'",
+                frame.span,
+            ));
+        }
+        self.report(file, &mut diagnostics);
     }
 
-    for frame in &stack {
-        diagnostics.push(Diagnostic::new(
-            "'#ifdef' is never closed, expected '#endif'",
-            frame.span,
-        ));
-    }
+    fn include(&mut self, target: include::Target) -> Result<(), Diagnostic> {
+        let path = self.root.join(target.path);
+        let error = |err| {
+            Diagnostic::new(
+                format!("cannot include '{}': {}", target.path, err),
+                target.span,
+            )
+            .with_help("include paths start at the folder of the main file")
+        };
+        let canonical = fs::canonicalize(&path).map_err(error)?;
+        if self.included.contains(&canonical) {
+            return Ok(());
+        }
+        let mut text = fs::read_to_string(&canonical).map_err(error)?;
+        self.included.insert(canonical);
 
-    if diagnostics.is_empty() {
-        Ok(out)
-    } else {
-        Err(diagnostics)
+        if text.starts_with('\u{feff}') {
+            text.remove(0);
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        let name = path.to_string_lossy().replace('\\', "/");
+        self.file(&Rc::new(SourceFile::new(name, text)));
+        Ok(())
     }
+}
+
+fn count_lines(text: &str) -> usize {
+    text.matches('\n').count()
 }
 
 fn strip_comment(text: &str) -> &str {
