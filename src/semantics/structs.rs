@@ -3,19 +3,9 @@ use std::collections::HashSet;
 use crate::ast::expr::FieldInit;
 use crate::ast::{Struct, Type};
 use crate::semantics::Checker;
-use crate::semantics::ty::Ty;
+use crate::semantics::ty::{FieldInfo, StructInfo, Ty};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
-
-pub(super) struct StructInfo {
-    pub(super) name: String,
-    pub(super) fields: Vec<FieldInfo>,
-}
-
-pub(super) struct FieldInfo {
-    pub(super) name: String,
-    pub(super) ty: Option<Ty>,
-}
 
 impl Checker {
     pub(super) fn structs(&mut self, structs: &[Struct]) {
@@ -42,7 +32,7 @@ impl Checker {
 
     fn register_structs(&mut self, structs: &[Struct]) {
         for (id, item) in structs.iter().enumerate() {
-            if self.struct_ids.contains_key(&item.name) {
+            if self.types.struct_ids.contains_key(&item.name) {
                 self.diagnostics.push(
                     Diagnostic::new(
                         format!("struct '{}' is already defined", item.name),
@@ -51,9 +41,9 @@ impl Checker {
                     .with_help("use a different name"),
                 );
             } else {
-                self.struct_ids.insert(item.name.clone(), id);
+                self.types.struct_ids.insert(item.name.clone(), id);
             }
-            self.structs.push(StructInfo {
+            self.types.structs.push(StructInfo {
                 name: item.name.clone(),
                 fields: Vec::new(),
             });
@@ -61,7 +51,7 @@ impl Checker {
     }
 
     fn is_registered(&self, id: usize, item: &Struct) -> bool {
-        self.struct_ids.get(&item.name) == Some(&id)
+        self.types.struct_ids.get(&item.name) == Some(&id)
     }
 
     fn fields(&mut self, id: usize, item: &Struct) {
@@ -94,19 +84,19 @@ impl Checker {
                 ty: self.resolve_type(&field.ty),
             });
         }
-        self.structs[id].fields = types;
+        self.types.structs[id].fields = types;
     }
 
     fn inner_struct(&self, ty: Option<Ty>) -> Option<usize> {
         match ty? {
             Ty::Struct(id) => Some(id),
-            Ty::Array(id) => self.inner_struct(Some(self.arrays[id].0)),
+            Ty::Array(id) => self.inner_struct(Some(self.types.arrays[id].0)),
             _ => None,
         }
     }
 
     fn contains(&self, from: usize, target: usize, seen: &mut Vec<bool>) -> bool {
-        for field in &self.structs[from].fields {
+        for field in &self.types.structs[from].fields {
             let Some(next) = self.inner_struct(field.ty) else {
                 continue;
             };
@@ -143,7 +133,7 @@ impl Checker {
 
     pub(super) fn not_a_struct_help(&self, ty: Ty, noun: &str) -> String {
         match ty {
-            Ty::Ptr(id) if self.ptrs[id].is_struct() => {
+            Ty::Ptr(id) if self.types.ptrs[id].is_struct() => {
                 "use '->' instead of '.' on a pointer".to_string()
             }
             _ => format!("only structs have {}", noun),
@@ -151,7 +141,7 @@ impl Checker {
     }
 
     fn lookup_field(&mut self, id: usize, name: &str, name_span: Span) -> Option<Ty> {
-        let info = &self.structs[id];
+        let info = &self.types.structs[id];
         if let Some(field) = info.fields.iter().find(|field| field.name == name) {
             return field.ty;
         }
@@ -203,7 +193,7 @@ impl Checker {
                 self.expect_type(expected, value_ty, &init.value);
             }
         }
-        let missing: Vec<&str> = self.structs[id]
+        let missing: Vec<&str> = self.types.structs[id]
             .fields
             .iter()
             .map(|field| field.name.as_str())

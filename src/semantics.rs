@@ -6,13 +6,12 @@ mod methods;
 mod sizeof;
 mod stmt;
 mod structs;
-mod ty;
+pub mod ty;
 
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Function, Program, Type};
-use crate::semantics::structs::StructInfo;
-use crate::semantics::ty::Ty;
+use crate::semantics::ty::{Ty, Types};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -26,10 +25,7 @@ struct Signature {
 
 struct Checker {
     scopes: Vec<HashMap<String, Option<Ty>>>,
-    structs: Vec<StructInfo>,
-    struct_ids: HashMap<String, usize>,
-    ptrs: Vec<Ty>,
-    arrays: Vec<(Ty, u16)>,
+    types: Types,
     signatures: HashMap<String, Signature>,
     methods: HashMap<(usize, String), Signature>,
     labels: HashSet<String>,
@@ -38,13 +34,14 @@ struct Checker {
     diagnostics: Vec<Diagnostic>,
 }
 
-pub fn check(program: &Program) -> Vec<Diagnostic> {
+pub struct Analysis {
+    pub types: Types,
+}
+
+pub fn check(program: &Program) -> Result<Analysis, Vec<Diagnostic>> {
     let mut checker = Checker {
         scopes: Vec::new(),
-        structs: Vec::new(),
-        struct_ids: HashMap::new(),
-        ptrs: Vec::new(),
-        arrays: Vec::new(),
+        types: Types::new(),
         signatures: HashMap::new(),
         methods: HashMap::new(),
         labels: HashSet::new(),
@@ -91,7 +88,13 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
     for function in &program.functions {
         checker.function(function);
     }
-    checker.diagnostics
+    if checker.diagnostics.is_empty() {
+        Ok(Analysis {
+            types: checker.types,
+        })
+    } else {
+        Err(checker.diagnostics)
+    }
 }
 
 impl Checker {

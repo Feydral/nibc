@@ -38,7 +38,7 @@ impl Checker {
 
     pub(super) fn this_type(&mut self, function: &Function) -> Option<Ty> {
         let owner = function.owner.as_ref()?;
-        let id = *self.struct_ids.get(&owner.name)?;
+        let id = *self.types.struct_ids.get(&owner.name)?;
         Some(self.ptr_to(Ty::Struct(id)))
     }
 
@@ -72,7 +72,7 @@ impl Checker {
             self.eval_args(args, None);
             return None;
         };
-        let label = format!("{}::{}", self.structs[id].name, name);
+        let label = format!("{}::{}", self.types.structs[id].name, name);
         if !signature.takes_this {
             self.diagnostics.push(
                 Diagnostic::new(
@@ -142,7 +142,7 @@ impl Checker {
         if let Some(signature) = self.methods.get(&(id, name.to_string())) {
             return Some(signature.clone());
         }
-        let owner = &self.structs[id].name;
+        let owner = &self.types.structs[id].name;
         let mut names: Vec<&str> = self
             .methods
             .keys()

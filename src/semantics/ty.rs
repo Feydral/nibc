@@ -1,9 +1,13 @@
+use std::collections::HashMap;
+
 use crate::ast::Type;
 use crate::semantics::Checker;
 use crate::source::diagnostics::Diagnostic;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Ty {
+pub const POINTER_SIZE: u64 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ty {
     Uint8,
     Uint16,
     Bool,
@@ -69,8 +73,34 @@ impl Ty {
     }
 }
 
-impl Checker {
-    fn lookup_type(&mut self, ty: &Type) -> Result<Option<Ty>, Diagnostic> {
+pub struct StructInfo {
+    pub name: String,
+    pub fields: Vec<FieldInfo>,
+}
+
+pub struct FieldInfo {
+    pub name: String,
+    pub ty: Option<Ty>,
+}
+
+pub struct Types {
+    pub structs: Vec<StructInfo>,
+    pub struct_ids: HashMap<String, usize>,
+    pub ptrs: Vec<Ty>,
+    pub arrays: Vec<(Ty, u16)>,
+}
+
+impl Types {
+    pub fn new() -> Self {
+        Types {
+            structs: Vec::new(),
+            struct_ids: HashMap::new(),
+            ptrs: Vec::new(),
+            arrays: Vec::new(),
+        }
+    }
+
+    pub fn lookup(&mut self, ty: &Type) -> Result<Option<Ty>, Diagnostic> {
         match ty {
             Type::Void => Ok(None),
             Type::Uint8 => Ok(Some(Ty::Uint8)),
@@ -81,7 +111,7 @@ impl Checker {
                 len,
                 len_span,
             } => {
-                let Some(elem_ty) = self.lookup_type(elem)? else {
+                let Some(elem_ty) = self.lookup(elem)? else {
                     return Ok(None);
                 };
                 if elem_ty.is_array() {
@@ -98,9 +128,7 @@ impl Checker {
                 }
                 Ok(Some(self.array_of(elem_ty, *len)))
             }
-            Type::Ptr(pointee) => Ok(self
-                .lookup_type(pointee)?
-                .map(|pointee| self.ptr_to(pointee))),
+            Type::Ptr(pointee) => Ok(self.lookup(pointee)?.map(|pointee| self.ptr_to(pointee))),
             Type::Struct { name, span } => match self.struct_ids.get(name) {
                 Some(&id) => Ok(Some(Ty::Struct(id))),
                 None => Err(Diagnostic::new(format!("unknown type '{}'", name), *span)
@@ -109,29 +137,45 @@ impl Checker {
         }
     }
 
-    pub(super) fn resolve_type(&mut self, ty: &Type) -> Option<Ty> {
-        match self.lookup_type(ty) {
-            Ok(ty) => ty,
-            Err(diagnostic) => {
-                self.diagnostics.push(diagnostic);
-                None
+    pub fn name(&self, ty: Ty) -> String {
+        match ty {
+            Ty::Struct(id) => self.structs[id].name.clone(),
+            Ty::Ptr(id) => format!("{}*", self.name(self.ptrs[id])),
+            Ty::Array(id) => {
+                let (elem, len) = self.arrays[id];
+                format!("{}[{}]", self.name(elem), len)
             }
+            ty => ty.as_str().to_string(),
         }
     }
 
-    pub(super) fn known_type(&mut self, ty: &Type) -> Option<Ty> {
-        self.lookup_type(ty).ok().flatten()
+    pub fn size_of(&self, ty: Ty) -> Option<u64> {
+        self.size_visiting(ty, &mut Vec::new())
     }
 
-    pub(super) fn ty_name(&self, ty: Ty) -> String {
+    fn size_visiting(&self, ty: Ty, visiting: &mut Vec<usize>) -> Option<u64> {
         match ty {
-            Ty::Struct(id) => self.structs[id].name.clone(),
-            Ty::Ptr(id) => format!("{}*", self.ty_name(self.ptrs[id])),
+            Ty::Uint8 | Ty::Bool => Some(1),
+            Ty::Uint16 => Some(2),
+            Ty::Ptr(_) => Some(POINTER_SIZE),
             Ty::Array(id) => {
                 let (elem, len) = self.arrays[id];
-                format!("{}[{}]", self.ty_name(elem), len)
+                let elem_size = self.size_visiting(elem, visiting)?;
+                Some(elem_size.saturating_mul(len as u64))
             }
-            ty => ty.as_str().to_string(),
+            Ty::Struct(id) => {
+                if visiting.contains(&id) {
+                    return None;
+                }
+                visiting.push(id);
+                let mut total = 0u64;
+                for field in &self.structs[id].fields {
+                    total = total.saturating_add(self.size_visiting(field.ty?, visiting)?);
+                }
+                visiting.pop();
+                Some(total)
+            }
+            Ty::Lit(_) => None,
         }
     }
 
@@ -146,7 +190,7 @@ impl Checker {
         Ty::Array(id)
     }
 
-    pub(super) fn ptr_to(&mut self, pointee: Ty) -> Ty {
+    pub fn ptr_to(&mut self, pointee: Ty) -> Ty {
         let id = match self.ptrs.iter().position(|ptr| *ptr == pointee) {
             Some(id) => id,
             None => {
@@ -155,5 +199,29 @@ impl Checker {
             }
         };
         Ty::Ptr(id)
+    }
+}
+
+impl Checker {
+    pub(super) fn resolve_type(&mut self, ty: &Type) -> Option<Ty> {
+        match self.types.lookup(ty) {
+            Ok(ty) => ty,
+            Err(diagnostic) => {
+                self.diagnostics.push(diagnostic);
+                None
+            }
+        }
+    }
+
+    pub(super) fn known_type(&mut self, ty: &Type) -> Option<Ty> {
+        self.types.lookup(ty).ok().flatten()
+    }
+
+    pub(super) fn ty_name(&self, ty: Ty) -> String {
+        self.types.name(ty)
+    }
+
+    pub(super) fn ptr_to(&mut self, pointee: Ty) -> Ty {
+        self.types.ptr_to(pointee)
     }
 }

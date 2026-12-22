@@ -24,8 +24,8 @@ impl Checker {
         }
         let base = base?;
         let (elem, len) = match base {
-            Ty::Array(id) => (self.arrays[id].0, Some(self.arrays[id].1)),
-            Ty::Ptr(id) => (self.ptrs[id], None),
+            Ty::Array(id) => (self.types.arrays[id].0, Some(self.types.arrays[id].1)),
+            Ty::Ptr(id) => (self.types.ptrs[id], None),
             _ => {
                 let message = format!("cannot index '{}'", self.ty_name(base));
                 self.diagnostics.push(
@@ -72,7 +72,7 @@ impl Checker {
             }
             None => None,
         };
-        let elem_ty = target.map(|id| self.arrays[id].0);
+        let elem_ty = target.map(|id| self.types.arrays[id].0);
         for elem in elems {
             let ty = self.expr_expecting(elem, elem_ty);
             if let Some(expected) = elem_ty {
@@ -80,7 +80,7 @@ impl Checker {
             }
         }
         let id = target?;
-        let len = self.arrays[id].1;
+        let len = self.types.arrays[id].1;
         if count != len as usize {
             let message = format!(
                 "array literal has {} {}, but '{}' needs {}",

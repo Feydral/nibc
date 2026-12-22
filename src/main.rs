@@ -54,8 +54,7 @@ fn main() {
     let mut parser = Parser::new(&file.text, tokens);
     match parser.parse_program() {
         Ok(program) => {
-            let diagnostics = semantics::check(&program);
-            if !diagnostics.is_empty() {
+            if let Err(diagnostics) = semantics::check(&program) {
                 report(&file, &diagnostics);
             }
             println!("{:#?}", program);

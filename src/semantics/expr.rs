@@ -182,7 +182,7 @@ impl Checker {
                 Some(self.ptr_to(operand?))
             }
             UnaryOp::Deref => match operand? {
-                Ty::Ptr(id) => Some(self.ptrs[id]),
+                Ty::Ptr(id) => Some(self.types.ptrs[id]),
                 ty => {
                     let message = format!("cannot dereference '{}'", self.ty_name(ty));
                     self.diagnostics.push(
