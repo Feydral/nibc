@@ -30,7 +30,7 @@ impl Ty {
         }
     }
 
-    pub(super) fn max_value(self) -> Option<u16> {
+    pub fn max_value(self) -> Option<u16> {
         match self {
             Ty::Uint8 => Some(u8::MAX as u16),
             Ty::Uint16 => Some(u16::MAX),
@@ -38,15 +38,15 @@ impl Ty {
         }
     }
 
-    pub(super) fn is_struct(self) -> bool {
+    pub fn is_struct(self) -> bool {
         matches!(self, Ty::Struct(_))
     }
 
-    pub(super) fn is_array(self) -> bool {
+    pub fn is_array(self) -> bool {
         matches!(self, Ty::Array(_))
     }
 
-    pub(super) fn is_aggregate(self) -> bool {
+    pub fn is_aggregate(self) -> bool {
         matches!(self, Ty::Struct(_) | Ty::Array(_))
     }
 
@@ -64,11 +64,11 @@ impl Ty {
         }
     }
 
-    pub(super) fn is_ptr(self) -> bool {
+    pub fn is_ptr(self) -> bool {
         matches!(self, Ty::Ptr(_))
     }
 
-    pub(super) fn is_number(self) -> bool {
+    pub fn is_number(self) -> bool {
         matches!(self, Ty::Uint8 | Ty::Uint16 | Ty::Lit(_))
     }
 }
@@ -81,6 +81,11 @@ pub struct StructInfo {
 pub struct FieldInfo {
     pub name: String,
     pub ty: Option<Ty>,
+}
+
+pub struct FieldLayout {
+    pub offset: u64,
+    pub ty: Ty,
 }
 
 pub struct Types {
@@ -151,6 +156,18 @@ impl Types {
 
     pub fn size_of(&self, ty: Ty) -> Option<u64> {
         self.size_visiting(ty, &mut Vec::new())
+    }
+
+    pub fn field(&self, struct_id: usize, name: &str) -> Option<FieldLayout> {
+        let mut offset = 0u64;
+        for field in &self.structs[struct_id].fields {
+            let ty = field.ty?;
+            if field.name == name {
+                return Some(FieldLayout { offset, ty });
+            }
+            offset = offset.saturating_add(self.size_of(ty)?);
+        }
+        None
     }
 
     fn size_visiting(&self, ty: Ty, visiting: &mut Vec<usize>) -> Option<u64> {
