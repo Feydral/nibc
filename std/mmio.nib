@@ -1,0 +1,103 @@
+// ================================
+// Screen
+// ================================
+
+/// X coordinate (lower 5 bits)
+#define MMIO_PIXEL_X 0x00
+
+/// Y coordinate (lower 5 bits)
+#define MMIO_PIXEL_Y 0x01
+
+/// Set pixel
+#define MMIO_SET_PIXEL 0x02
+
+/// Reset pixel
+#define MMIO_RESET_PIXEL 0x03
+
+/// Read pixel
+#define MMIO_READ_PIXEL 0x04
+
+/// Draws a pixel at the specified coordinates.
+/// Lower 5 bits of x are the X coordinate.
+/// Lower 5 bits of y are the Y coordinate.
+void drawPixel(uint8 x, uint8 y) {
+    uint8* ptr = MMIO_PIXEL_X as uint8*;
+    *ptr = x;
+
+    ptr = MMIO_PIXEL_Y as uint8*;
+    *ptr = y;
+
+    ptr = MMIO_SET_PIXEL as uint8*;
+    *ptr = 1;
+}
+
+/// Clears a pixel at the specified coordinates.
+/// Lower 5 bits of x are the X coordinate.
+/// Lower 5 bits of y are the Y coordinate.
+void clearPixel(uint8 x, uint8 y) {
+    uint8* ptr = MMIO_PIXEL_X as uint8*;
+    *ptr = x;
+
+    ptr = MMIO_PIXEL_Y as uint8*;
+    *ptr = y;
+
+    ptr = MMIO_RESET_PIXEL as uint8*;
+    *ptr = 1;
+}
+
+/// Reads the pixel value at the specified coordinates.
+/// Lower 5 bits of x are the X coordinate.
+/// Lower 5 bits of y are the Y coordinate.
+/// It returns the pixel data (pixel on = true, pixel off = false).
+bool readPixel(uint8 x, uint8 y) {
+    uint8* ptr = MMIO_PIXEL_X as uint8*;
+    *ptr = x;
+
+    ptr = MMIO_PIXEL_Y as uint8*;
+    *ptr = y;
+
+    ptr = MMIO_READ_PIXEL as uint8*;
+    return *ptr == 1;
+}
+
+
+// ================================
+// Number Display
+// ================================
+
+/// Write a number to the number display
+#define MMIO_WRITE_NUMBER 0x05
+
+/// Writes number to the number display.
+void writeNumber(uint8 number) {
+    uint8* ptr = MMIO_WRITE_NUMBER as uint8*;
+    *ptr = number;
+}
+
+
+// ================================
+// RNG
+// ================================
+
+/// Read a random 8 bit number
+#define MMIO_RNG 0x08
+
+/// Returns a random 8-bit number.
+uint8 getRandomNumber() {
+    uint8* ptr = MMIO_RNG as uint8*;
+    return *ptr;
+}
+
+
+// ================================
+// Controller
+// ================================
+
+/// Read controller info
+#define MMIO_CONTROLLER 0x09
+
+/// Reads the current controller state.
+uint8 readController() {
+    uint8* ptr = MMIO_CONTROLLER as uint8*;
+    return *ptr;
+}

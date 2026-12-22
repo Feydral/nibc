@@ -1,8 +1,0 @@
-#include <lib/types.nib>
-#include <lib/math.nib>
-
-static uint8 cursor;
-
-void draw(Point p) {
-    cursor = add(p.x, p.y);
-}

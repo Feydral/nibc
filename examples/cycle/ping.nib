@@ -1,8 +1,0 @@
-#include <pong.nib>
-
-bool isEven(uint8 n) {
-    if (n == 0) {
-        return true;
-    }
-    return isOdd(n - 1);
-}

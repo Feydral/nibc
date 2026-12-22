@@ -1,6 +1,0 @@
-#include <ping.nib>
-
-void main() {
-    bool even = isEven(10);
-    return;
-}

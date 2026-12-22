@@ -1,0 +1,9 @@
+#include <../std/mmio.nib>
+
+void main() {
+    for (uint8 x = 0; x < 100; x++) {
+        for (uint8 y = 0; y < 100; y++) {
+            drawPixel(x, y);
+        }
+    }
+}
