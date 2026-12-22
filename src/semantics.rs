@@ -1,6 +1,7 @@
 mod arrays;
 mod expr;
 pub mod flow;
+pub mod info;
 mod labels;
 mod methods;
 mod sizeof;
@@ -11,6 +12,7 @@ pub mod ty;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Function, Program, Type};
+use crate::semantics::info::Analysis;
 use crate::semantics::ty::{Ty, Types};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
@@ -32,10 +34,6 @@ struct Checker {
     return_type: Option<Ty>,
     returns_void: bool,
     diagnostics: Vec<Diagnostic>,
-}
-
-pub struct Analysis {
-    pub types: Types,
 }
 
 pub fn check(program: &Program) -> Result<Analysis, Vec<Diagnostic>> {
@@ -89,9 +87,7 @@ pub fn check(program: &Program) -> Result<Analysis, Vec<Diagnostic>> {
         checker.function(function);
     }
     if checker.diagnostics.is_empty() {
-        Ok(Analysis {
-            types: checker.types,
-        })
+        Ok(info::build(checker.types, program))
     } else {
         Err(checker.diagnostics)
     }
