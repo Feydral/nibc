@@ -1,0 +1,17 @@
+/// Screen width in pixels.
+#define CAPS_SCREEN_WIDTH 64
+
+/// Screen height in pixels.
+#define CAPS_SCREEN_HEIGHT 64
+
+/// Total screen resolution in pixels (64 x 64).
+#define CAPS_SCREEN_SIZE (CAPS_SCREEN_WIDTH * CAPS_SCREEN_HEIGHT)
+
+/// Program memory capacity in bytes (4 KiB).
+#define CAPS_PROGRAM_MEM_SIZE (4 * 1024)
+
+/// Data memory capacity in bytes (1 KiB).
+#define CAPS_DATA_MEM_SIZE (1 * 1024)
+
+/// Total number of available CPU registers.
+#define CAPS_REGISTER_COUNT 8
