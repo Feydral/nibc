@@ -196,26 +196,42 @@ impl Types {
         }
     }
 
+    pub fn resolve(&self, ty: &Type) -> Option<Ty> {
+        match ty {
+            Type::Void => None,
+            Type::Uint8 => Some(Ty::Uint8),
+            Type::Uint16 => Some(Ty::Uint16),
+            Type::Bool => Some(Ty::Bool),
+            Type::Array { elem, len, .. } => self.find_array(self.resolve(elem)?, *len),
+            Type::Ptr(pointee) => self.find_ptr(self.resolve(pointee)?),
+            Type::Struct { name, .. } => self.struct_ids.get(name).map(|&id| Ty::Struct(id)),
+        }
+    }
+
+    fn find_array(&self, elem: Ty, len: u16) -> Option<Ty> {
+        let id = self.arrays.iter().position(|array| *array == (elem, len))?;
+        Some(Ty::Array(id))
+    }
+
+    pub fn find_ptr(&self, pointee: Ty) -> Option<Ty> {
+        let id = self.ptrs.iter().position(|ptr| *ptr == pointee)?;
+        Some(Ty::Ptr(id))
+    }
+
     fn array_of(&mut self, elem: Ty, len: u16) -> Ty {
-        let id = match self.arrays.iter().position(|array| *array == (elem, len)) {
-            Some(id) => id,
-            None => {
-                self.arrays.push((elem, len));
-                self.arrays.len() - 1
-            }
-        };
-        Ty::Array(id)
+        if let Some(ty) = self.find_array(elem, len) {
+            return ty;
+        }
+        self.arrays.push((elem, len));
+        Ty::Array(self.arrays.len() - 1)
     }
 
     pub fn ptr_to(&mut self, pointee: Ty) -> Ty {
-        let id = match self.ptrs.iter().position(|ptr| *ptr == pointee) {
-            Some(id) => id,
-            None => {
-                self.ptrs.push(pointee);
-                self.ptrs.len() - 1
-            }
-        };
-        Ty::Ptr(id)
+        if let Some(ty) = self.find_ptr(pointee) {
+            return ty;
+        }
+        self.ptrs.push(pointee);
+        Ty::Ptr(self.ptrs.len() - 1)
     }
 }
 

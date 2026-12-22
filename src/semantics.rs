@@ -1,6 +1,7 @@
 mod arrays;
 mod expr;
 pub mod flow;
+pub mod infer;
 pub mod info;
 mod labels;
 mod methods;
