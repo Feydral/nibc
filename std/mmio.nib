@@ -2,10 +2,10 @@
 // Screen
 // ================================
 
-/// X coordinate (lower 5 bits)
+/// X coordinate (lower 6 bits)
 #define MMIO_PIXEL_X 0x00
 
-/// Y coordinate (lower 5 bits)
+/// Y coordinate (lower 6 bits)
 #define MMIO_PIXEL_Y 0x01
 
 /// Set pixel
@@ -17,9 +17,13 @@
 /// Read pixel
 #define MMIO_READ_PIXEL 0x04
 
+/// Set screen
+#define MMIO_SET_SCREEN 0x05
+
+/// Reset screen
+#define MMIO_RESET_SCREEN 0x06
+
 /// Draws a pixel at the specified coordinates.
-/// Lower 5 bits of x are the X coordinate.
-/// Lower 5 bits of y are the Y coordinate.
 void drawPixel(uint8 x, uint8 y) {
     uint8* ptr = MMIO_PIXEL_X as uint8*;
     *ptr = x;
@@ -32,8 +36,6 @@ void drawPixel(uint8 x, uint8 y) {
 }
 
 /// Clears a pixel at the specified coordinates.
-/// Lower 5 bits of x are the X coordinate.
-/// Lower 5 bits of y are the Y coordinate.
 void clearPixel(uint8 x, uint8 y) {
     uint8* ptr = MMIO_PIXEL_X as uint8*;
     *ptr = x;
@@ -46,9 +48,7 @@ void clearPixel(uint8 x, uint8 y) {
 }
 
 /// Reads the pixel value at the specified coordinates.
-/// Lower 5 bits of x are the X coordinate.
-/// Lower 5 bits of y are the Y coordinate.
-/// It returns the pixel data (pixel on = true, pixel off = false).
+/// Returns true if the pixel is on, false otherwise.
 bool readPixel(uint8 x, uint8 y) {
     uint8* ptr = MMIO_PIXEL_X as uint8*;
     *ptr = x;
@@ -60,13 +60,25 @@ bool readPixel(uint8 x, uint8 y) {
     return *ptr == 1;
 }
 
+/// Sets all pixels on the screen.
+void setScreen() {
+    uint8* ptr = MMIO_SET_SCREEN as uint8*;
+    *ptr = 1;
+}
+
+/// Resets all pixels on the screen.
+void resetScreen() {
+    uint8* ptr = MMIO_RESET_SCREEN as uint8*;
+    *ptr = 1;
+}
+
 
 // ================================
 // Number Display
 // ================================
 
 /// Write a number to the number display
-#define MMIO_WRITE_NUMBER 0x05
+#define MMIO_WRITE_NUMBER 0x07
 
 /// Writes number to the number display.
 void writeNumber(uint8 number) {
