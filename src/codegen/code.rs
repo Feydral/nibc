@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use crate::codegen::isa::{Flag, Instruction, Reg};
-use crate::codegen::memory::{Slot, locate};
+use crate::codegen::memory::{Layout, Slot, locate};
+use crate::codegen::regions::Region;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Label(pub usize);
@@ -15,9 +16,12 @@ pub enum Code {
     Jump(Label),
     Branch(Flag, Label),
     Call(Label),
+    Address { dst: Reg, slot: Slot, high: bool },
+    Read { dst: Reg, a: Reg, region: Region },
+    Write { src: Reg, a: Reg, region: Region },
 }
 
-pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
+pub fn lower(code: &[Code], layout: &Layout) -> Vec<Instruction> {
     let mut instructions = Vec::new();
     let mut targets = HashMap::new();
     let mut jumps = Vec::new();
@@ -25,7 +29,7 @@ pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
         match *item {
             Code::Instruction(instruction) => instructions.push(instruction),
             Code::Load { dst, slot } => {
-                let (a, part, offset) = locate(addresses[slot.0], dst, &mut instructions);
+                let (a, part, offset) = locate(layout.addresses[slot.0], dst, &mut instructions);
                 instructions.push(Instruction::Rd {
                     dst,
                     a,
@@ -34,7 +38,8 @@ pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
                 });
             }
             Code::Store { src, slot, scratch } => {
-                let (a, part, offset) = locate(addresses[slot.0], scratch, &mut instructions);
+                let (a, part, offset) =
+                    locate(layout.addresses[slot.0], scratch, &mut instructions);
                 instructions.push(Instruction::Wrt {
                     src,
                     a,
@@ -42,6 +47,23 @@ pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
                     offset,
                 });
             }
+            Code::Address { dst, slot, high } => {
+                let address = layout.addresses[slot.0];
+                let imm = if high { address >> 8 } else { address } as u8;
+                instructions.push(Instruction::Ldi { dst, imm });
+            }
+            Code::Read { dst, a, region } => instructions.push(Instruction::Rd {
+                dst,
+                a,
+                part: layout.pages[region.0],
+                offset: 0,
+            }),
+            Code::Write { src, a, region } => instructions.push(Instruction::Wrt {
+                src,
+                a,
+                part: layout.pages[region.0],
+                offset: 0,
+            }),
             Code::Label(label) => {
                 targets.insert(label, instructions.len() as u16);
             }

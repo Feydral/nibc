@@ -99,6 +99,11 @@ fn registers_needed(expr: &Expr) -> u8 {
             operand,
             ..
         } => registers_needed(operand).max(2),
+        Expr::Unary {
+            op: UnaryOp::Deref,
+            operand,
+            ..
+        } => registers_needed(operand).max(2),
         Expr::Unary { operand, .. } => registers_needed(operand),
         Expr::Binary { lhs, rhs, .. } => {
             let (lhs, rhs) = (registers_needed(lhs), registers_needed(rhs));
@@ -143,6 +148,11 @@ impl Generator<'_> {
                 args,
                 ..
             } => self.call(name, *name_span, args, dst)?,
+            Expr::Unary {
+                op: UnaryOp::Deref,
+                operand,
+                ..
+            } => self.deref(operand, dst)?,
             Expr::Unary {
                 op: UnaryOp::BitNot,
                 operand,

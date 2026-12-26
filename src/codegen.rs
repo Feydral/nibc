@@ -4,17 +4,21 @@ mod expr;
 mod flow;
 pub mod isa;
 mod memory;
+mod pointers;
+mod regions;
 
 use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::expr::Expr;
-use crate::ast::ops::AssignOp;
+use crate::ast::ops::{AssignOp, UnaryOp};
 use crate::ast::stmt::{Assign, Stmt, VarDecl};
 use crate::ast::{Program, Type};
 use crate::codegen::code::{Code, Label};
 use crate::codegen::flow::Loop;
 use crate::codegen::isa::{AluOp, Instruction, Reg};
 use crate::codegen::memory::{Slot, Slots};
+use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
+use crate::codegen::regions::{Region, Regions};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -28,7 +32,11 @@ struct Generator<'a> {
     current: usize,
     code: Vec<Code>,
     slots: Slots,
-    scopes: Vec<HashMap<String, Option<Slot>>>,
+    scopes: Vec<HashMap<String, Option<Binding>>>,
+    regions: Regions,
+    reserved: BTreeSet<u16>,
+    parameter_regions: HashMap<(usize, usize), Region>,
+    return_regions: HashMap<usize, Region>,
     labels: HashMap<String, Label>,
     label_count: usize,
     loops: Vec<Loop>,
@@ -60,6 +68,10 @@ pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
         code: Vec::new(),
         slots: Slots::default(),
         scopes: vec![HashMap::new()],
+        regions: Regions::default(),
+        reserved: BTreeSet::new(),
+        parameter_regions: HashMap::new(),
+        return_regions: HashMap::new(),
         labels: HashMap::new(),
         label_count: 0,
         loops: Vec::new(),
@@ -77,13 +89,16 @@ pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
         next += 1;
     }
 
-    let Some(addresses) = generator.slots.addresses() else {
+    let layout = generator
+        .slots
+        .layout(&generator.regions, &generator.reserved);
+    let Some(layout) = layout else {
         return Err(Diagnostic::new(
-            "the program needs more than the available data memory",
+            "the variables do not fit into data memory",
             main_span,
         ));
     };
-    let instructions = code::lower(&generator.code, &addresses);
+    let instructions = code::lower(&generator.code, &layout);
     if instructions.len() > PROGRAM_SIZE {
         return Err(Diagnostic::new(
             format!(
@@ -137,23 +152,39 @@ impl Generator<'_> {
         self.code.push(Code::Instruction(instruction));
     }
 
-    fn declare(&mut self, name: &str, ty: &Type) -> Option<Slot> {
-        let slot = matches!(ty, Type::Uint8 | Type::Bool).then(|| self.slots.add());
+    fn declare(&mut self, name: &str, ty: &Type) -> Option<Binding> {
+        let binding = if is_byte(ty) {
+            Some(Binding::Byte(self.slots.add()))
+        } else if is_byte_pointer(ty) {
+            Some(Binding::Pointer {
+                low: self.slots.add(),
+                high: self.slots.add(),
+                region: self.regions.add(),
+            })
+        } else {
+            None
+        };
         self.scopes
             .last_mut()
             .expect("scope stack is never empty")
-            .insert(name.to_string(), slot);
-        slot
+            .insert(name.to_string(), binding);
+        binding
     }
 
-    fn variable(&self, name: &str, span: Span) -> Result<Slot, Diagnostic> {
+    fn lookup(&self, name: &str) -> Option<Binding> {
         self.scopes
             .iter()
             .rev()
             .find_map(|scope| scope.get(name))
             .copied()
             .expect("a checked program only uses declared variables")
-            .ok_or_else(|| unsupported("this type", span))
+    }
+
+    fn variable(&self, name: &str, span: Span) -> Result<Slot, Diagnostic> {
+        match self.lookup(name) {
+            Some(Binding::Byte(slot)) => Ok(slot),
+            _ => Err(unsupported("this type", span)),
+        }
     }
 
     fn block(&mut self, statements: &[Stmt]) -> Result<(), Diagnostic> {
@@ -172,7 +203,13 @@ impl Generator<'_> {
             Stmt::Block(block) => self.block(&block.statements),
             Stmt::Return(stmt) => {
                 if let Some(value) = &stmt.value {
-                    self.expr(value, VALUE)?;
+                    if is_byte_pointer(&self.program.functions[self.current].return_type) {
+                        let source = self.pointer(value, VALUE, true)?;
+                        let target = self.return_region(self.current);
+                        self.unify(target, source, stmt.span)?;
+                    } else {
+                        self.expr(value, VALUE)?;
+                    }
                 }
                 self.emit(if self.current == self.main {
                     Instruction::Hlt
@@ -215,17 +252,45 @@ impl Generator<'_> {
     }
 
     fn var_decl(&mut self, decl: &VarDecl) -> Result<(), Diagnostic> {
-        if !matches!(decl.ty, Type::Uint8 | Type::Bool) {
+        if is_byte_pointer(&decl.ty) {
+            let source = self.pointer(&decl.init, VALUE, true)?;
+            if let Some(Binding::Pointer { low, high, region }) = self.declare(&decl.name, &decl.ty)
+            {
+                self.unify(region, source, decl.span)?;
+                self.store_pointer(low, high);
+            }
+            return Ok(());
+        }
+        if !is_byte(&decl.ty) {
             return Err(unsupported("this type", decl.name_span));
         }
         self.expr(&decl.init, VALUE)?;
-        if let Some(slot) = self.declare(&decl.name, &decl.ty) {
+        if let Some(Binding::Byte(slot)) = self.declare(&decl.name, &decl.ty) {
             self.store(slot);
         }
         Ok(())
     }
 
     fn assign(&mut self, assign: &Assign) -> Result<(), Diagnostic> {
+        if let Expr::Unary {
+            op: UnaryOp::Deref,
+            operand,
+            ..
+        } = &assign.target
+        {
+            return self.assign_deref(operand, assign);
+        }
+        if let Expr::Var { name, .. } = &assign.target
+            && let Some(Binding::Pointer { low, high, region }) = self.lookup(name)
+        {
+            if assign.op != AssignOp::Set {
+                return Err(unsupported("pointer arithmetic", assign.span));
+            }
+            let source = self.pointer(&assign.value, VALUE, true)?;
+            self.unify(region, source, assign.span)?;
+            self.store_pointer(low, high);
+            return Ok(());
+        }
         let Expr::Var { name, span } = &assign.target else {
             return Err(unsupported("this assignment target", assign.target.span()));
         };
@@ -252,6 +317,16 @@ impl Generator<'_> {
             .loops
             .last()
             .expect("a checked program only breaks inside loops")
+    }
+
+    fn store_pointer(&mut self, low: Slot, high: Slot) {
+        for (src, slot) in [(Reg(1), low), (Reg(2), high)] {
+            self.code.push(Code::Store {
+                src,
+                slot,
+                scratch: Reg(3),
+            });
+        }
     }
 
     fn store(&mut self, slot: Slot) {

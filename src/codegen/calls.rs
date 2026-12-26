@@ -4,12 +4,14 @@ use crate::ast::expr::Expr;
 use crate::ast::{Function, Type};
 use crate::codegen::code::{Code, Label};
 use crate::codegen::isa::{AluOp, Instruction, R0, Reg};
+use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer, size_of};
+use crate::codegen::regions::Region;
 use crate::codegen::{Generator, unsupported};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
 const STACK_DEPTH: usize = 16;
-const MAX_ARGUMENTS: usize = 6;
+const ARGUMENT_REGISTERS: u8 = 6;
 const PARAMETER_SCRATCH: Reg = Reg(7);
 
 #[derive(Default)]
@@ -50,33 +52,76 @@ impl Generator<'_> {
         label
     }
 
+    pub fn function_id(&self, name: &str) -> usize {
+        self.program
+            .functions
+            .iter()
+            .position(|function| function.owner.is_none() && function.name == name)
+            .expect("a checked program only calls existing functions")
+    }
+
+    pub fn return_region(&mut self, id: usize) -> Region {
+        *self
+            .return_regions
+            .entry(id)
+            .or_insert_with(|| self.regions.add())
+    }
+
+    fn parameter_region(&mut self, id: usize, index: usize) -> Region {
+        *self
+            .parameter_regions
+            .entry((id, index))
+            .or_insert_with(|| self.regions.add())
+    }
+
+    fn check_parameters(&self, id: usize, span: Span) -> Result<(), Diagnostic> {
+        let params = &self.program.functions[id].params;
+        let bytes: usize = params.iter().map(|p| size_of(&p.ty) as usize).sum();
+        if bytes > ARGUMENT_REGISTERS as usize {
+            return Err(Diagnostic::new(
+                format!(
+                    "parameters take {} bytes, but only {} are supported",
+                    bytes, ARGUMENT_REGISTERS
+                ),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
     pub fn function(&mut self, id: usize) -> Result<(), Diagnostic> {
         let program = self.program;
         let function: &Function = &program.functions[id];
-        if !matches!(function.return_type, Type::Void | Type::Uint8 | Type::Bool) {
+        let return_type = &function.return_type;
+        if !(*return_type == Type::Void || is_byte(return_type) || is_byte_pointer(return_type)) {
             return Err(unsupported("this return type", function.name_span));
         }
-        if function.params.len() > MAX_ARGUMENTS {
-            return Err(Diagnostic::new(
-                format!("more than {} parameters are not supported", MAX_ARGUMENTS),
-                function.name_span,
-            ));
-        }
+        self.check_parameters(id, function.name_span)?;
         self.current = id;
         self.labels.clear();
         self.scopes.truncate(1);
         self.scopes.push(HashMap::new());
         let label = self.function_label(id);
         self.place(label);
+        let mut register = 1;
         for (index, param) in function.params.iter().enumerate() {
-            let Some(slot) = self.declare(&param.name, &param.ty) else {
-                return Err(unsupported("this parameter type", param.span));
+            let slots = match self.declare(&param.name, &param.ty) {
+                Some(Binding::Byte(slot)) => vec![slot],
+                Some(Binding::Pointer { low, high, region }) => {
+                    let source = self.parameter_region(id, index);
+                    self.unify(region, source, param.span)?;
+                    vec![low, high]
+                }
+                None => return Err(unsupported("this parameter type", param.span)),
             };
-            self.code.push(Code::Store {
-                src: Reg(index as u8 + 1),
-                slot,
-                scratch: PARAMETER_SCRATCH,
-            });
+            for slot in slots {
+                self.code.push(Code::Store {
+                    src: Reg(register),
+                    slot,
+                    scratch: PARAMETER_SCRATCH,
+                });
+                register += 1;
+            }
         }
         self.block(&function.body.statements)?;
         self.emit(if id == self.main {
@@ -94,21 +139,11 @@ impl Generator<'_> {
         args: &[Expr],
         dst: Reg,
     ) -> Result<(), Diagnostic> {
-        let id = self
-            .program
-            .functions
-            .iter()
-            .position(|function| function.owner.is_none() && function.name == name)
-            .expect("a checked program only calls existing functions");
+        let id = self.function_id(name);
         if id == self.main {
             return Err(Diagnostic::new("'main' cannot be called", span));
         }
-        if args.len() > MAX_ARGUMENTS {
-            return Err(Diagnostic::new(
-                format!("more than {} arguments are not supported", MAX_ARGUMENTS),
-                span,
-            ));
-        }
+        self.check_parameters(id, span)?;
         let saved: Vec<_> = (1..dst.0).map(|reg| (Reg(reg), self.slots.add())).collect();
         for &(src, slot) in &saved {
             self.code.push(Code::Store {
@@ -117,19 +152,31 @@ impl Generator<'_> {
                 scratch: dst,
             });
         }
-        for (index, arg) in args.iter().enumerate() {
-            self.expr(arg, Reg(index as u8 + 1))?;
+        let program = self.program;
+        let mut register = 1;
+        for (index, (param, arg)) in program.functions[id].params.iter().zip(args).enumerate() {
+            if is_byte_pointer(&param.ty) {
+                let source = self.pointer(arg, Reg(register), true)?;
+                let target = self.parameter_region(id, index);
+                self.unify(target, source, arg.span())?;
+            } else {
+                self.expr(arg, Reg(register))?;
+            }
+            register += size_of(&param.ty);
         }
         let label = self.function_label(id);
         self.calls.entry(self.current).or_default().insert(id);
         self.code.push(Code::Call(label));
-        if dst != Reg(1) && self.program.functions[id].return_type != Type::Void {
-            self.emit(Instruction::Alu {
-                op: AluOp::Add,
-                dst,
-                a: Reg(1),
-                b: R0,
-            });
+        let return_type = &program.functions[id].return_type;
+        if dst != Reg(1) && *return_type != Type::Void {
+            for byte in (0..size_of(return_type)).rev() {
+                self.emit(Instruction::Alu {
+                    op: AluOp::Add,
+                    dst: Reg(dst.0 + byte),
+                    a: Reg(1 + byte),
+                    b: R0,
+                });
+            }
         }
         for &(dst, slot) in &saved {
             self.code.push(Code::Load { dst, slot });

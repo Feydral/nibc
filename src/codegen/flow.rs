@@ -143,7 +143,12 @@ impl Generator<'_> {
                 self.branch_flag(flag, set == when, target);
                 Ok(())
             }
-            Expr::Var { .. } | Expr::Cast { .. } | Expr::Call { .. } => {
+            Expr::Var { .. }
+            | Expr::Cast { .. }
+            | Expr::Call { .. }
+            | Expr::Unary {
+                op: UnaryOp::Deref, ..
+            } => {
                 self.expr(condition, reg)?;
                 if when {
                     self.emit(Instruction::Adi { dst: reg, imm: 255 });
