@@ -14,6 +14,7 @@ pub enum Code {
     Label(Label),
     Jump(Label),
     Branch(Flag, Label),
+    Call(Label),
 }
 
 pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
@@ -48,6 +49,10 @@ pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
                 jumps.push((instructions.len(), label));
                 instructions.push(Instruction::Jmp { addr: 0 });
             }
+            Code::Call(label) => {
+                jumps.push((instructions.len(), label));
+                instructions.push(Instruction::Call { addr: 0 });
+            }
             Code::Branch(flag, label) => {
                 jumps.push((instructions.len(), label));
                 instructions.push(Instruction::Brh { flag, addr: 0 });
@@ -55,7 +60,9 @@ pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
         }
     }
     for (index, label) in jumps {
-        if let Instruction::Jmp { addr } | Instruction::Brh { addr, .. } = &mut instructions[index]
+        if let Instruction::Jmp { addr }
+        | Instruction::Call { addr }
+        | Instruction::Brh { addr, .. } = &mut instructions[index]
         {
             *addr = targets[&label];
         }

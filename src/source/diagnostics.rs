@@ -2,6 +2,7 @@ use crate::source::SourceFile;
 use crate::source::span::Span;
 
 const ERROR: &str = "1;91";
+const WARNING: &str = "1;93";
 const HELP: &str = "1;96";
 const LINE: &str = if cfg!(windows) { "1;96" } else { "1;94" };
 const MESSAGE: &str = if cfg!(windows) { "1;97" } else { "1" };
@@ -11,6 +12,7 @@ pub struct Diagnostic {
     pub message: String,
     pub span: Span,
     pub help: Option<String>,
+    pub warning: bool,
 }
 
 impl Diagnostic {
@@ -19,6 +21,14 @@ impl Diagnostic {
             message: message.into(),
             span,
             help: None,
+            warning: false,
+        }
+    }
+
+    pub fn warning(message: impl Into<String>, span: Span) -> Self {
+        Diagnostic {
+            warning: true,
+            ..Diagnostic::new(message, span)
         }
     }
 
@@ -55,11 +65,16 @@ pub fn render(file: &SourceFile, diagnostic: &Diagnostic, color: bool) -> String
         .collect();
 
     let bar = paint("|", LINE, color);
+    let (severity, style) = if diagnostic.warning {
+        ("warning", WARNING)
+    } else {
+        ("error", ERROR)
+    };
 
     let mut out = String::new();
     out.push_str(&format!(
         "{}{}\n",
-        paint("error", ERROR, color),
+        paint(severity, style, color),
         paint(&format!(": {}", diagnostic.message), MESSAGE, color)
     ));
     out.push_str(&format!(
@@ -82,7 +97,7 @@ pub fn render(file: &SourceFile, diagnostic: &Diagnostic, color: bool) -> String
         pad,
         bar,
         indent,
-        paint(&"^".repeat(carets), ERROR, color)
+        paint(&"^".repeat(carets), style, color)
     ));
 
     if let Some(help) = &diagnostic.help {

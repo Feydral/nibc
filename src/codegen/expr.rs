@@ -79,6 +79,15 @@ fn immediate(op: AluOp, value: u8) -> Option<u8> {
     }
 }
 
+pub fn has_call(expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { .. } => true,
+        Expr::Cast { operand, .. } | Expr::Unary { operand, .. } => has_call(operand),
+        Expr::Binary { lhs, rhs, .. } => has_call(lhs) || has_call(rhs),
+        _ => false,
+    }
+}
+
 fn registers_needed(expr: &Expr) -> u8 {
     if constant(expr).is_some() {
         return 1;
@@ -103,7 +112,7 @@ fn registers_needed(expr: &Expr) -> u8 {
     }
 }
 
-fn next(reg: Reg, expr: &Expr) -> Result<Reg, Diagnostic> {
+pub fn next(reg: Reg, expr: &Expr) -> Result<Reg, Diagnostic> {
     if reg.0 < LAST_REGISTER {
         Ok(Reg(reg.0 + 1))
     } else {
@@ -112,7 +121,7 @@ fn next(reg: Reg, expr: &Expr) -> Result<Reg, Diagnostic> {
     }
 }
 
-impl Generator {
+impl Generator<'_> {
     pub fn expr(&mut self, expr: &Expr, dst: Reg) -> Result<(), Diagnostic> {
         if let Some(imm) = constant(expr) {
             self.emit(Instruction::Ldi { dst, imm });
@@ -128,6 +137,12 @@ impl Generator {
                 ty: Type::Uint8,
                 ..
             } => self.expr(operand, dst)?,
+            Expr::Call {
+                name,
+                name_span,
+                args,
+                ..
+            } => self.call(name, *name_span, args, dst)?,
             Expr::Unary {
                 op: UnaryOp::BitNot,
                 operand,
@@ -188,7 +203,8 @@ impl Generator {
             }
             return Ok(());
         }
-        let swapped = registers_needed(rhs) > registers_needed(lhs);
+        let swapped =
+            !has_call(lhs) && !has_call(rhs) && registers_needed(rhs) > registers_needed(lhs);
         let (first, second) = if swapped { (rhs, lhs) } else { (lhs, rhs) };
         self.expr(first, reg)?;
         let other = if constant(second) == Some(0) {

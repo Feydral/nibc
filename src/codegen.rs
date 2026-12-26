@@ -1,10 +1,11 @@
+mod calls;
 mod code;
 mod expr;
 mod flow;
 pub mod isa;
 mod memory;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
@@ -21,38 +22,65 @@ const PROGRAM_SIZE: usize = 2048;
 const VALUE: Reg = Reg(1);
 const ADDRESS: Reg = Reg(2);
 
-#[derive(Default)]
-struct Generator {
+struct Generator<'a> {
+    program: &'a Program,
+    main: usize,
+    current: usize,
     code: Vec<Code>,
     slots: Slots,
     scopes: Vec<HashMap<String, Option<Slot>>>,
     labels: HashMap<String, Label>,
     label_count: usize,
     loops: Vec<Loop>,
+    function_labels: HashMap<usize, Label>,
+    pending: Vec<usize>,
+    calls: HashMap<usize, BTreeSet<usize>>,
 }
 
-pub fn generate(program: &Program) -> Result<Vec<Instruction>, Diagnostic> {
+pub struct Output {
+    pub instructions: Vec<Instruction>,
+    pub warnings: Vec<Diagnostic>,
+}
+
+pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
     let Some(main) = program
         .functions
         .iter()
-        .find(|function| function.owner.is_none() && function.name == "main")
+        .position(|function| function.owner.is_none() && function.name == "main")
     else {
         return Err(Diagnostic::new("no 'main' function found", Span::new(0, 0))
             .with_help("add this: void main() { ... }"));
     };
+    let main_span = program.functions[main].name_span;
 
-    let mut generator = Generator::default();
-    generator.scopes.push(HashMap::new());
+    let mut generator = Generator {
+        program,
+        main,
+        current: main,
+        code: Vec::new(),
+        slots: Slots::default(),
+        scopes: vec![HashMap::new()],
+        labels: HashMap::new(),
+        label_count: 0,
+        loops: Vec::new(),
+        function_labels: HashMap::new(),
+        pending: Vec::new(),
+        calls: HashMap::new(),
+    };
     for item in &program.statics {
         generator.declare(&item.name, &item.ty);
     }
-    generator.block(&main.body.statements)?;
-    generator.emit(Instruction::Hlt);
+    generator.function_label(main);
+    let mut next = 0;
+    while let Some(&id) = generator.pending.get(next) {
+        generator.function(id)?;
+        next += 1;
+    }
 
     let Some(addresses) = generator.slots.addresses() else {
         return Err(Diagnostic::new(
             "the program needs more than the available data memory",
-            main.name_span,
+            main_span,
         ));
     };
     let instructions = code::lower(&generator.code, &addresses);
@@ -63,10 +91,13 @@ pub fn generate(program: &Program) -> Result<Vec<Instruction>, Diagnostic> {
                 instructions.len(),
                 PROGRAM_SIZE
             ),
-            main.name_span,
+            main_span,
         ));
     }
-    Ok(instructions)
+    Ok(Output {
+        instructions,
+        warnings: generator.call_warnings(),
+    })
 }
 
 pub fn assemble(instructions: &[Instruction]) -> Vec<u8> {
@@ -101,7 +132,7 @@ fn span_of(stmt: &Stmt) -> Span {
     }
 }
 
-impl Generator {
+impl Generator<'_> {
     fn emit(&mut self, instruction: Instruction) {
         self.code.push(Code::Instruction(instruction));
     }
@@ -139,10 +170,23 @@ impl Generator {
             Stmt::VarDecl(decl) => self.var_decl(decl),
             Stmt::Assign(assign) => self.assign(assign),
             Stmt::Block(block) => self.block(&block.statements),
-            Stmt::Return(stmt) if stmt.value.is_none() => {
-                self.emit(Instruction::Hlt);
+            Stmt::Return(stmt) => {
+                if let Some(value) = &stmt.value {
+                    self.expr(value, VALUE)?;
+                }
+                self.emit(if self.current == self.main {
+                    Instruction::Hlt
+                } else {
+                    Instruction::Ret
+                });
                 Ok(())
             }
+            Stmt::Expr(Expr::Call {
+                name,
+                name_span,
+                args,
+                ..
+            }) => self.call(name, *name_span, args, VALUE),
             Stmt::If(stmt) => self.if_stmt(stmt),
             Stmt::While(stmt) => self.while_stmt(stmt),
             Stmt::DoWhile(stmt) => self.do_while_stmt(stmt),

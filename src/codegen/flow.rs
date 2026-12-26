@@ -4,7 +4,7 @@ use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::ast::stmt::{DoWhileStmt, ElseBranch, ForInit, ForStmt, IfStmt, LoopStmt, WhileStmt};
 use crate::codegen::code::{Code, Label};
-use crate::codegen::expr::{constant, literal};
+use crate::codegen::expr::{constant, has_call, literal, next};
 use crate::codegen::isa::{AluOp, Flag, Instruction, R0, Reg};
 use crate::codegen::{Generator, unsupported};
 use crate::source::diagnostics::Diagnostic;
@@ -39,7 +39,7 @@ fn fold(op: BinaryOp, lhs: u16, rhs: u16) -> Option<bool> {
     }
 }
 
-impl Generator {
+impl Generator<'_> {
     pub fn new_label(&mut self) -> Label {
         self.label_count += 1;
         Label(self.label_count - 1)
@@ -116,6 +116,19 @@ impl Generator {
                     return Ok(());
                 }
                 let (flag, set, swapped) = compare(*op).expect("guarded by the match arm");
+                if swapped && (has_call(lhs) || has_call(rhs)) {
+                    self.expr(lhs, reg)?;
+                    let other = next(reg, rhs)?;
+                    self.expr(rhs, other)?;
+                    self.emit(Instruction::Alu {
+                        op: AluOp::Sub,
+                        dst: R0,
+                        a: other,
+                        b: reg,
+                    });
+                    self.branch_flag(flag, set == when, target);
+                    return Ok(());
+                }
                 let (lhs, rhs) = if swapped { (rhs, lhs) } else { (lhs, rhs) };
                 match constant(rhs) {
                     Some(value) if value != 0 => {
@@ -130,7 +143,7 @@ impl Generator {
                 self.branch_flag(flag, set == when, target);
                 Ok(())
             }
-            Expr::Var { .. } | Expr::Cast { .. } => {
+            Expr::Var { .. } | Expr::Cast { .. } | Expr::Call { .. } => {
                 self.expr(condition, reg)?;
                 if when {
                     self.emit(Instruction::Adi { dst: reg, imm: 255 });

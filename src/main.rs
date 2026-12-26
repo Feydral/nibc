@@ -69,7 +69,12 @@ fn main() {
                 report(&file, &diagnostics);
             }
             match codegen::generate(&program) {
-                Ok(instructions) => write_binary(&output, &codegen::assemble(&instructions)),
+                Ok(result) => {
+                    for warning in &result.warnings {
+                        eprintln!("{}\n", render(&file, warning, use_color()));
+                    }
+                    write_binary(&output, &codegen::assemble(&result.instructions));
+                }
                 Err(diagnostic) => report(&file, &[diagnostic]),
             }
         }
