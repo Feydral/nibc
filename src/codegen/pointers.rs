@@ -1,6 +1,6 @@
 use crate::ast::Type;
 use crate::ast::expr::Expr;
-use crate::ast::ops::{AssignOp, UnaryOp};
+use crate::ast::ops::{AssignOp, BinaryOp, UnaryOp};
 use crate::ast::stmt::Assign;
 use crate::codegen::code::Code;
 use crate::codegen::expr::{alu_op, next};
@@ -123,13 +123,16 @@ impl Generator<'_> {
                     return Ok(self.regions.fixed((address >> 8) as u8));
                 }
                 if from == Ty::Uint16 {
-                    self.word(operand, dst)?;
-                } else {
-                    self.expr(operand, dst)?;
-                    if with_high {
-                        let dst = next(dst, expr)?;
-                        self.emit(Instruction::Ldi { dst, imm: 0 });
-                    }
+                    return Err(Diagnostic::new(
+                        "only a constant 'uint16' can become a pointer",
+                        *span,
+                    )
+                    .with_help("use a constant address, or index into an array"));
+                }
+                self.expr(operand, dst)?;
+                if with_high {
+                    let dst = next(dst, expr)?;
+                    self.emit(Instruction::Ldi { dst, imm: 0 });
                 }
                 Ok(self.regions.fixed(0))
             }
@@ -162,6 +165,10 @@ impl Generator<'_> {
     ) -> Result<Region, Diagnostic> {
         let pointer_first = self.infer.infer(lhs).is_ptr();
         let number = if pointer_first { rhs } else { lhs };
+        let pointer = if pointer_first { lhs } else { rhs };
+        if let Some(value) = self.word_literal(number) {
+            self.check_offset(op, pointer, value)?;
+        }
         if let (true, Some(value)) = (pointer_first, self.word_literal(number)) {
             let region = self.pointer(lhs, reg, with_high)?;
             let value = if op == AluOp::Sub {
@@ -221,6 +228,52 @@ impl Generator<'_> {
             self.alu(op, out.low, a.low, b.low);
         }
         Ok(region.expect("pointer arithmetic has a pointer operand"))
+    }
+
+    fn constant_address(&self, expr: &Expr) -> Option<u16> {
+        match expr {
+            Expr::Cast { operand, .. } if self.infer.infer(operand).is_ptr() => {
+                self.constant_address(operand)
+            }
+            Expr::Cast { operand, .. } => self.word_literal(operand),
+            Expr::Binary { op, lhs, rhs } => {
+                let (pointer, number) = if self.infer.infer(lhs).is_ptr() {
+                    (lhs, rhs)
+                } else {
+                    (rhs, lhs)
+                };
+                let base = self.constant_address(pointer)?;
+                let offset = self.word_literal(number)?;
+                match op {
+                    BinaryOp::Add => Some(base.wrapping_add(offset)),
+                    BinaryOp::Sub => Some(base.wrapping_sub(offset)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn check_offset(&self, op: AluOp, pointer: &Expr, offset: u16) -> Result<(), Diagnostic> {
+        let leaves_page = match self.constant_address(pointer) {
+            Some(base) => {
+                let result = if op == AluOp::Sub {
+                    base.wrapping_sub(offset)
+                } else {
+                    base.wrapping_add(offset)
+                };
+                result >> 8 != base >> 8
+            }
+            None => offset > u8::MAX as u16,
+        };
+        if leaves_page {
+            return Err(Diagnostic::new(
+                "this offset leaves the memory page of the pointer",
+                pointer.span(),
+            )
+            .with_help("a pointer can only move within a page of 256 bytes"));
+        }
+        Ok(())
     }
 
     pub fn address_as_integer(
