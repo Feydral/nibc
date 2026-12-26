@@ -4,6 +4,7 @@ use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::codegen::code::Code;
 use crate::codegen::isa::{AluOp, Instruction, R0, Reg};
 use crate::codegen::{Generator, unsupported};
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 
 const LAST_REGISTER: u8 = 7;
@@ -88,7 +89,7 @@ pub fn has_call(expr: &Expr) -> bool {
     }
 }
 
-fn registers_needed(expr: &Expr) -> u8 {
+pub fn registers_needed(expr: &Expr) -> u8 {
     if constant(expr).is_some() {
         return 1;
     }
@@ -141,7 +142,15 @@ impl Generator<'_> {
                 operand,
                 ty: Type::Uint8,
                 ..
-            } => self.expr(operand, dst)?,
+            } => match self.infer.infer(operand) {
+                Ty::Uint16 => self.word(operand, dst)?,
+                Ty::Ptr(_) => self.address_as_integer(operand, dst, false)?,
+                _ => self.expr(operand, dst)?,
+            },
+            Expr::Sizeof { .. } => {
+                let imm = self.word_literal(expr).unwrap_or_default() as u8;
+                self.emit(Instruction::Ldi { dst, imm });
+            }
             Expr::Call {
                 name,
                 name_span,

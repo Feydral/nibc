@@ -3,17 +3,23 @@ use crate::ast::expr::Expr;
 use crate::ast::ops::{AssignOp, UnaryOp};
 use crate::ast::stmt::Assign;
 use crate::codegen::code::Code;
-use crate::codegen::expr::{constant, literal, next};
-use crate::codegen::isa::{AluOp, Instruction, Reg};
+use crate::codegen::expr::{alu_op, next};
+use crate::codegen::isa::{AluOp, Instruction, R0, Reg};
 use crate::codegen::memory::Slot;
 use crate::codegen::regions::Region;
+use crate::codegen::words::{Pair, pair};
 use crate::codegen::{Generator, unsupported};
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Binding {
     Byte(Slot),
+    Word {
+        low: Slot,
+        high: Slot,
+    },
     Pointer {
         low: Slot,
         high: Slot,
@@ -30,7 +36,11 @@ pub fn is_byte_pointer(ty: &Type) -> bool {
 }
 
 pub fn size_of(ty: &Type) -> u8 {
-    if is_byte_pointer(ty) { 2 } else { 1 }
+    if is_byte_pointer(ty) || *ty == Type::Uint16 {
+        2
+    } else {
+        1
+    }
 }
 
 impl Generator<'_> {
@@ -42,19 +52,6 @@ impl Generator<'_> {
                 Diagnostic::new("this pointer would point into two memory pages", span)
                     .with_help("use separate pointers for addresses in different pages"),
             )
-        }
-    }
-
-    fn is_pointer(&self, expr: &Expr) -> bool {
-        match expr {
-            Expr::Var { name, .. } => matches!(self.lookup(name), Some(Binding::Pointer { .. })),
-            Expr::Unary { op, .. } => *op == UnaryOp::AddrOf,
-            Expr::Cast { ty, .. } => matches!(ty, Type::Ptr(_)),
-            Expr::Call { name, .. } => {
-                let id = self.function_id(name);
-                matches!(self.program.functions[id].return_type, Type::Ptr(_))
-            }
-            _ => false,
         }
     }
 
@@ -110,10 +107,11 @@ impl Generator<'_> {
                 _ => Err(unsupported("this address", expr.span())),
             },
             Expr::Cast { operand, ty, span } if is_byte_pointer(ty) => {
-                if self.is_pointer(operand) {
+                let from = self.infer.infer(operand);
+                if from.is_ptr() {
                     return self.pointer(operand, dst, with_high);
                 }
-                if let Some(address) = literal(operand).or(constant(operand).map(u16::from)) {
+                if let Some(address) = self.word_literal(operand) {
                     if address >= 1024 {
                         return Err(Diagnostic::new(
                             "this address is outside data memory",
@@ -124,12 +122,22 @@ impl Generator<'_> {
                     self.load_address(address, dst, with_high, expr)?;
                     return Ok(self.regions.fixed((address >> 8) as u8));
                 }
-                self.expr(operand, dst)?;
-                if with_high {
-                    let dst = next(dst, expr)?;
-                    self.emit(Instruction::Ldi { dst, imm: 0 });
+                if from == Ty::Uint16 {
+                    self.word(operand, dst)?;
+                } else {
+                    self.expr(operand, dst)?;
+                    if with_high {
+                        let dst = next(dst, expr)?;
+                        self.emit(Instruction::Ldi { dst, imm: 0 });
+                    }
                 }
                 Ok(self.regions.fixed(0))
+            }
+            Expr::Binary { op, lhs, rhs } => {
+                let Some(op) = alu_op(*op) else {
+                    return Err(unsupported("this operator", expr.span()));
+                };
+                self.offset(op, lhs, rhs, dst, with_high)
             }
             Expr::Call {
                 name,
@@ -141,6 +149,95 @@ impl Generator<'_> {
                 Ok(self.return_region(self.function_id(name)))
             }
             _ => Err(unsupported("this pointer expression", expr.span())),
+        }
+    }
+
+    pub fn offset(
+        &mut self,
+        op: AluOp,
+        lhs: &Expr,
+        rhs: &Expr,
+        reg: Reg,
+        with_high: bool,
+    ) -> Result<Region, Diagnostic> {
+        let pointer_first = self.infer.infer(lhs).is_ptr();
+        let number = if pointer_first { rhs } else { lhs };
+        if let (true, Some(value)) = (pointer_first, self.word_literal(number)) {
+            let region = self.pointer(lhs, reg, with_high)?;
+            let value = if op == AluOp::Sub {
+                value.wrapping_neg()
+            } else {
+                value
+            };
+            if with_high {
+                let dst = pair(reg, lhs)?;
+                self.add_constant(AluOp::Add, value, dst);
+            } else if value as u8 != 0 {
+                self.emit(Instruction::Adi {
+                    dst: reg,
+                    imm: value as u8,
+                });
+            }
+            return Ok(region);
+        }
+        let wide = self.is_wide(number);
+        let mut used = reg;
+        let mut region = None;
+        let mut parts = Vec::new();
+        for (index, operand) in [lhs, rhs].into_iter().enumerate() {
+            if index == 1 {
+                used = next(used, operand)?;
+            }
+            let is_pointer = (index == 0) == pointer_first;
+            let two = with_high && (is_pointer || wide);
+            if is_pointer {
+                region = Some(self.pointer(operand, used, with_high)?);
+            } else if wide {
+                self.word(operand, used)?;
+            } else {
+                self.expr(operand, used)?;
+            }
+            let low = used;
+            let high = if two {
+                used = next(used, operand)?;
+                used
+            } else {
+                R0
+            };
+            parts.push(Pair { low, high });
+        }
+        let (mut a, mut b) = (parts[0], parts[1]);
+        let out = if with_high {
+            pair(reg, lhs)?
+        } else {
+            Pair { low: reg, high: R0 }
+        };
+        if !pointer_first {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if with_high {
+            self.combine(op, a, b, out);
+        } else {
+            self.alu(op, out.low, a.low, b.low);
+        }
+        Ok(region.expect("pointer arithmetic has a pointer operand"))
+    }
+
+    pub fn address_as_integer(
+        &mut self,
+        pointer: &Expr,
+        dst: Reg,
+        with_high: bool,
+    ) -> Result<(), Diagnostic> {
+        let region = self.pointer(pointer, dst, with_high)?;
+        let first_page = self.regions.fixed(0);
+        if self.regions.unify(region, first_page) {
+            Ok(())
+        } else {
+            Err(Diagnostic::new(
+                "only pointers into the first memory page can become integers",
+                pointer.span(),
+            ))
         }
     }
 

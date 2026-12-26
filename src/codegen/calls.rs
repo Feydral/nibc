@@ -93,20 +93,20 @@ impl Generator<'_> {
         let program = self.program;
         let function: &Function = &program.functions[id];
         let return_type = &function.return_type;
-        if !(*return_type == Type::Void || is_byte(return_type) || is_byte_pointer(return_type)) {
+        if !(*return_type == Type::Void || size_of(return_type) == 2 || is_byte(return_type)) {
             return Err(unsupported("this return type", function.name_span));
         }
         self.check_parameters(id, function.name_span)?;
         self.current = id;
         self.labels.clear();
-        self.scopes.truncate(1);
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         let label = self.function_label(id);
         self.place(label);
         let mut register = 1;
         for (index, param) in function.params.iter().enumerate() {
             let slots = match self.declare(&param.name, &param.ty) {
                 Some(Binding::Byte(slot)) => vec![slot],
+                Some(Binding::Word { low, high }) => vec![low, high],
                 Some(Binding::Pointer { low, high, region }) => {
                     let source = self.parameter_region(id, index);
                     self.unify(region, source, param.span)?;
@@ -124,6 +124,7 @@ impl Generator<'_> {
             }
         }
         self.block(&function.body.statements)?;
+        self.pop_scope();
         self.emit(if id == self.main {
             Instruction::Hlt
         } else {
@@ -159,6 +160,8 @@ impl Generator<'_> {
                 let source = self.pointer(arg, Reg(register), true)?;
                 let target = self.parameter_region(id, index);
                 self.unify(target, source, arg.span())?;
+            } else if param.ty == Type::Uint16 {
+                self.word(arg, Reg(register))?;
             } else {
                 self.expr(arg, Reg(register))?;
             }

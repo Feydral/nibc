@@ -65,10 +65,11 @@ fn main() {
     let mut parser = Parser::new(&file.text, tokens);
     match parser.parse_program() {
         Ok(program) => {
-            if let Err(diagnostics) = semantics::check(&program) {
-                report(&file, &diagnostics);
-            }
-            match codegen::generate(&program) {
+            let analysis = match semantics::check(&program) {
+                Ok(analysis) => analysis,
+                Err(diagnostics) => report(&file, &diagnostics),
+            };
+            match codegen::generate(&program, &analysis) {
                 Ok(result) => {
                     for warning in &result.warnings {
                         eprintln!("{}\n", render(&file, warning, use_color()));

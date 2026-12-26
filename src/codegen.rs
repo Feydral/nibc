@@ -7,6 +7,7 @@ mod liveness;
 mod memory;
 mod pointers;
 mod regions;
+mod words;
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
@@ -22,6 +23,8 @@ use crate::codegen::liveness::Functions;
 use crate::codegen::memory::{Layout, Slot, Slots};
 use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
 use crate::codegen::regions::{Region, Regions};
+use crate::semantics::infer::Infer;
+use crate::semantics::info::Analysis;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -31,6 +34,7 @@ const ADDRESS: Reg = Reg(2);
 
 struct Generator<'a> {
     program: &'a Program,
+    infer: Infer<'a>,
     main: usize,
     current: usize,
     code: Vec<Code>,
@@ -54,7 +58,7 @@ pub struct Output {
     pub warnings: Vec<Diagnostic>,
 }
 
-pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
+pub fn generate(program: &Program, analysis: &Analysis) -> Result<Output, Diagnostic> {
     let Some(main) = program
         .functions
         .iter()
@@ -67,6 +71,7 @@ pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
 
     let mut generator = Generator {
         program,
+        infer: Infer::new(analysis),
         main,
         current: main,
         code: Vec::new(),
@@ -189,8 +194,15 @@ impl Generator<'_> {
     }
 
     fn declare(&mut self, name: &str, ty: &Type) -> Option<Binding> {
+        let ty_info = self.infer.resolve(ty);
+        self.infer.declare(name, ty_info);
         let binding = if is_byte(ty) {
             Some(Binding::Byte(self.slots.add()))
+        } else if *ty == Type::Uint16 {
+            Some(Binding::Word {
+                low: self.slots.add(),
+                high: self.slots.add(),
+            })
         } else if is_byte_pointer(ty) {
             Some(Binding::Pointer {
                 low: self.slots.add(),
@@ -205,6 +217,16 @@ impl Generator<'_> {
             .expect("scope stack is never empty")
             .insert(name.to_string(), binding);
         binding
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+        self.infer.push_scope();
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+        self.infer.pop_scope();
     }
 
     fn lookup(&self, name: &str) -> Option<Binding> {
@@ -224,11 +246,11 @@ impl Generator<'_> {
     }
 
     fn block(&mut self, statements: &[Stmt]) -> Result<(), Diagnostic> {
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         for stmt in statements {
             self.stmt(stmt)?;
         }
-        self.scopes.pop();
+        self.pop_scope();
         Ok(())
     }
 
@@ -239,7 +261,10 @@ impl Generator<'_> {
             Stmt::Block(block) => self.block(&block.statements),
             Stmt::Return(stmt) => {
                 if let Some(value) = &stmt.value {
-                    if is_byte_pointer(&self.program.functions[self.current].return_type) {
+                    let return_type = &self.program.functions[self.current].return_type;
+                    if *return_type == Type::Uint16 {
+                        self.word(value, VALUE)?;
+                    } else if is_byte_pointer(return_type) {
                         let source = self.pointer(value, VALUE, true)?;
                         let target = self.return_region(self.current);
                         self.unify(target, source, stmt.span)?;
@@ -293,7 +318,14 @@ impl Generator<'_> {
             if let Some(Binding::Pointer { low, high, region }) = self.declare(&decl.name, &decl.ty)
             {
                 self.unify(region, source, decl.span)?;
-                self.store_pointer(low, high);
+                self.store_pair(low, high);
+            }
+            return Ok(());
+        }
+        if decl.ty == Type::Uint16 {
+            self.word(&decl.init, VALUE)?;
+            if let Some(Binding::Word { low, high }) = self.declare(&decl.name, &decl.ty) {
+                self.store_pair(low, high);
             }
             return Ok(());
         }
@@ -316,21 +348,9 @@ impl Generator<'_> {
         {
             return self.assign_deref(operand, assign);
         }
-        if let Expr::Var { name, .. } = &assign.target
-            && let Some(Binding::Pointer { low, high, region }) = self.lookup(name)
-        {
-            if assign.op != AssignOp::Set {
-                return Err(unsupported("pointer arithmetic", assign.span));
-            }
-            let source = self.pointer(&assign.value, VALUE, true)?;
-            self.unify(region, source, assign.span)?;
-            self.store_pointer(low, high);
-            return Ok(());
-        }
         let Expr::Var { name, span } = &assign.target else {
             return Err(unsupported("this assignment target", assign.target.span()));
         };
-        let slot = self.variable(name, *span)?;
         let op = match assign.op {
             AssignOp::Set => None,
             AssignOp::Add => Some(AluOp::Add),
@@ -340,11 +360,31 @@ impl Generator<'_> {
             AssignOp::BitXor => Some(AluOp::Xor),
             _ => return Err(unsupported("this operator", assign.span)),
         };
-        match op {
-            Some(op) => self.binary(op, &assign.target, &assign.value, VALUE, VALUE)?,
-            None => self.expr(&assign.value, VALUE)?,
+        match self.lookup(name) {
+            Some(Binding::Pointer { low, high, region }) => {
+                let source = match op {
+                    Some(op) => self.offset(op, &assign.target, &assign.value, VALUE, true)?,
+                    None => self.pointer(&assign.value, VALUE, true)?,
+                };
+                self.unify(region, source, assign.span)?;
+                self.store_pair(low, high);
+            }
+            Some(Binding::Word { low, high }) => {
+                match op {
+                    Some(op) => self.word_binary(op, &assign.target, &assign.value, VALUE)?,
+                    None => self.word(&assign.value, VALUE)?,
+                }
+                self.store_pair(low, high);
+            }
+            _ => {
+                let slot = self.variable(name, *span)?;
+                match op {
+                    Some(op) => self.binary(op, &assign.target, &assign.value, VALUE, VALUE)?,
+                    None => self.expr(&assign.value, VALUE)?,
+                }
+                self.store(slot);
+            }
         }
-        self.store(slot);
         Ok(())
     }
 
@@ -355,7 +395,7 @@ impl Generator<'_> {
             .expect("a checked program only breaks inside loops")
     }
 
-    fn store_pointer(&mut self, low: Slot, high: Slot) {
+    fn store_pair(&mut self, low: Slot, high: Slot) {
         for (src, slot) in [(Reg(1), low), (Reg(2), high)] {
             self.code.push(Code::Store {
                 src,

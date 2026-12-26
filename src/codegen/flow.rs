@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
 use crate::ast::stmt::{DoWhileStmt, ElseBranch, ForInit, ForStmt, IfStmt, LoopStmt, WhileStmt};
@@ -116,6 +114,11 @@ impl Generator<'_> {
                     return Ok(());
                 }
                 let (flag, set, swapped) = compare(*op).expect("guarded by the match arm");
+                if self.is_wide_comparison(lhs, rhs) {
+                    self.compare_words(*op, lhs, rhs, reg)?;
+                    self.branch_flag(flag, set == when, target);
+                    return Ok(());
+                }
                 if swapped && (has_call(lhs) || has_call(rhs)) {
                     self.expr(lhs, reg)?;
                     let other = next(reg, rhs)?;
@@ -233,7 +236,7 @@ impl Generator<'_> {
         let start = self.new_label();
         let next = self.new_label();
         let exit = self.new_label();
-        self.scopes.push(HashMap::new());
+        self.push_scope();
         match &stmt.init {
             ForInit::VarDecl(decl) => self.var_decl(decl)?,
             ForInit::Assign(assign) => self.assign(assign)?,
@@ -245,7 +248,7 @@ impl Generator<'_> {
         self.assign(&stmt.step)?;
         self.jump(start);
         self.place(exit);
-        self.scopes.pop();
+        self.pop_scope();
         Ok(())
     }
 
