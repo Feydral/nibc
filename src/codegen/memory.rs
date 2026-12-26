@@ -6,14 +6,7 @@ const PAGE_SIZE: u16 = 256;
 const DIRECT_SIZE: u16 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Slot(usize);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Code {
-    Instruction(Instruction),
-    Load { dst: Reg, slot: Slot },
-    Store { src: Reg, slot: Slot, scratch: Reg },
-}
+pub struct Slot(pub usize);
 
 #[derive(Default)]
 pub struct Slots {
@@ -39,35 +32,7 @@ impl Slots {
     }
 }
 
-pub fn lower(code: &[Code], addresses: &[u16]) -> Vec<Instruction> {
-    let mut instructions = Vec::new();
-    for item in code {
-        match *item {
-            Code::Instruction(instruction) => instructions.push(instruction),
-            Code::Load { dst, slot } => {
-                let (a, part, offset) = locate(addresses[slot.0], dst, &mut instructions);
-                instructions.push(Instruction::Rd {
-                    dst,
-                    a,
-                    part,
-                    offset,
-                });
-            }
-            Code::Store { src, slot, scratch } => {
-                let (a, part, offset) = locate(addresses[slot.0], scratch, &mut instructions);
-                instructions.push(Instruction::Wrt {
-                    src,
-                    a,
-                    part,
-                    offset,
-                });
-            }
-        }
-    }
-    instructions
-}
-
-fn locate(address: u16, scratch: Reg, instructions: &mut Vec<Instruction>) -> (Reg, u8, u8) {
+pub fn locate(address: u16, scratch: Reg, instructions: &mut Vec<Instruction>) -> (Reg, u8, u8) {
     let part = (address / PAGE_SIZE) as u8;
     let low = (address % PAGE_SIZE) as u8;
     if (low as u16) < DIRECT_SIZE {

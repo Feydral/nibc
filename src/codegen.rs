@@ -1,4 +1,6 @@
+mod code;
 mod expr;
+mod flow;
 pub mod isa;
 mod memory;
 
@@ -8,8 +10,10 @@ use crate::ast::expr::Expr;
 use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, Stmt, VarDecl};
 use crate::ast::{Program, Type};
+use crate::codegen::code::{Code, Label};
+use crate::codegen::flow::Loop;
 use crate::codegen::isa::{AluOp, Instruction, Reg};
-use crate::codegen::memory::{Code, Slot, Slots};
+use crate::codegen::memory::{Slot, Slots};
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -22,6 +26,9 @@ struct Generator {
     code: Vec<Code>,
     slots: Slots,
     scopes: Vec<HashMap<String, Option<Slot>>>,
+    labels: HashMap<String, Label>,
+    label_count: usize,
+    loops: Vec<Loop>,
 }
 
 pub fn generate(program: &Program) -> Result<Vec<Instruction>, Diagnostic> {
@@ -48,7 +55,7 @@ pub fn generate(program: &Program) -> Result<Vec<Instruction>, Diagnostic> {
             main.name_span,
         ));
     };
-    let instructions = memory::lower(&generator.code, &addresses);
+    let instructions = code::lower(&generator.code, &addresses);
     if instructions.len() > PROGRAM_SIZE {
         return Err(Diagnostic::new(
             format!(
@@ -136,7 +143,29 @@ impl Generator {
                 self.emit(Instruction::Hlt);
                 Ok(())
             }
-            Stmt::Label(_) => Ok(()),
+            Stmt::If(stmt) => self.if_stmt(stmt),
+            Stmt::While(stmt) => self.while_stmt(stmt),
+            Stmt::DoWhile(stmt) => self.do_while_stmt(stmt),
+            Stmt::For(stmt) => self.for_stmt(stmt),
+            Stmt::Loop(stmt) => self.loop_stmt(stmt),
+            Stmt::Break(_) => {
+                self.jump(self.innermost_loop().exit);
+                Ok(())
+            }
+            Stmt::Continue(_) => {
+                self.jump(self.innermost_loop().next);
+                Ok(())
+            }
+            Stmt::Label(label) => {
+                let label = self.named_label(&label.name);
+                self.place(label);
+                Ok(())
+            }
+            Stmt::Goto(stmt) => {
+                let label = self.named_label(&stmt.label);
+                self.jump(label);
+                Ok(())
+            }
             _ => Err(unsupported("this statement", span_of(stmt))),
         }
     }
@@ -167,11 +196,18 @@ impl Generator {
             _ => return Err(unsupported("this operator", assign.span)),
         };
         match op {
-            Some(op) => self.binary(op, &assign.target, &assign.value, VALUE)?,
+            Some(op) => self.binary(op, &assign.target, &assign.value, VALUE, VALUE)?,
             None => self.expr(&assign.value, VALUE)?,
         }
         self.store(slot);
         Ok(())
+    }
+
+    fn innermost_loop(&self) -> Loop {
+        *self
+            .loops
+            .last()
+            .expect("a checked program only breaks inside loops")
     }
 
     fn store(&mut self, slot: Slot) {

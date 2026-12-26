@@ -1,8 +1,8 @@
 use crate::ast::Type;
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
+use crate::codegen::code::Code;
 use crate::codegen::isa::{AluOp, Instruction, R0, Reg};
-use crate::codegen::memory::Code;
 use crate::codegen::{Generator, unsupported};
 use crate::source::diagnostics::Diagnostic;
 
@@ -44,6 +44,29 @@ pub fn alu_op(op: BinaryOp) -> Option<AluOp> {
         BinaryOp::BitAnd => Some(AluOp::And),
         BinaryOp::BitOr => Some(AluOp::Or),
         BinaryOp::BitXor => Some(AluOp::Xor),
+        _ => None,
+    }
+}
+
+pub fn literal(expr: &Expr) -> Option<u16> {
+    match expr {
+        Expr::Int { value, .. } => Some(*value),
+        Expr::Unary {
+            op: UnaryOp::BitNot,
+            operand,
+            ..
+        } => Some(!literal(operand)?),
+        Expr::Binary { op, lhs, rhs } => {
+            let (lhs, rhs) = (literal(lhs)?, literal(rhs)?);
+            match op {
+                BinaryOp::Add => Some(lhs.wrapping_add(rhs)),
+                BinaryOp::Sub => Some(lhs.wrapping_sub(rhs)),
+                BinaryOp::BitAnd => Some(lhs & rhs),
+                BinaryOp::BitOr => Some(lhs | rhs),
+                BinaryOp::BitXor => Some(lhs ^ rhs),
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -128,12 +151,22 @@ impl Generator {
                     b: one,
                 });
             }
-            Expr::Binary { op, lhs, rhs } => {
-                let Some(op) = alu_op(*op) else {
-                    return Err(unsupported("this operator", expr.span()));
-                };
-                self.binary(op, lhs, rhs, dst)?;
-            }
+            Expr::Binary { op, lhs, rhs } => match op {
+                BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge
+                | BinaryOp::And
+                | BinaryOp::Or => self.materialize(expr, dst)?,
+                _ => {
+                    let Some(op) = alu_op(*op) else {
+                        return Err(unsupported("this operator", expr.span()));
+                    };
+                    self.binary(op, lhs, rhs, dst, dst)?;
+                }
+            },
             _ => return Err(unsupported("this expression", expr.span())),
         }
         Ok(())
@@ -144,27 +177,29 @@ impl Generator {
         op: AluOp,
         lhs: &Expr,
         rhs: &Expr,
-        dst: Reg,
+        reg: Reg,
+        out: Reg,
     ) -> Result<(), Diagnostic> {
-        if let Some(imm) = constant(rhs).and_then(|value| immediate(op, value)) {
-            self.expr(lhs, dst)?;
+        let folded = constant(rhs).and_then(|value| immediate(op, value));
+        if let (Some(imm), true) = (folded, out == reg) {
+            self.expr(lhs, reg)?;
             if imm != 0 {
-                self.emit(Instruction::Adi { dst, imm });
+                self.emit(Instruction::Adi { dst: reg, imm });
             }
             return Ok(());
         }
         let swapped = registers_needed(rhs) > registers_needed(lhs);
         let (first, second) = if swapped { (rhs, lhs) } else { (lhs, rhs) };
-        self.expr(first, dst)?;
+        self.expr(first, reg)?;
         let other = if constant(second) == Some(0) {
             R0
         } else {
-            let other = next(dst, second)?;
+            let other = next(reg, second)?;
             self.expr(second, other)?;
             other
         };
-        let (a, b) = if swapped { (other, dst) } else { (dst, other) };
-        self.emit(Instruction::Alu { op, dst, a, b });
+        let (a, b) = if swapped { (other, reg) } else { (reg, other) };
+        self.emit(Instruction::Alu { op, dst: out, a, b });
         Ok(())
     }
 }
