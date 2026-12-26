@@ -112,7 +112,7 @@ impl Generator<'_> {
                     self.unify(region, source, param.span)?;
                     vec![low, high]
                 }
-                None => return Err(unsupported("this parameter type", param.span)),
+                _ => return Err(unsupported("this parameter type", param.span)),
             };
             for slot in slots {
                 self.code.push(Code::Store {

@@ -20,6 +20,11 @@ pub enum Binding {
         low: Slot,
         high: Slot,
     },
+    Array {
+        first: Slot,
+        len: u16,
+        region: Region,
+    },
     Pointer {
         low: Slot,
         high: Slot,
@@ -104,6 +109,9 @@ impl Generator<'_> {
                     operand,
                     ..
                 } => self.pointer(operand, dst, with_high),
+                Expr::Index { base, index, .. } => {
+                    self.element_address(base, index, dst, with_high)
+                }
                 _ => Err(unsupported("this address", expr.span())),
             },
             Expr::Cast { operand, ty, span } if is_byte_pointer(ty) => {
@@ -326,10 +334,12 @@ impl Generator<'_> {
     }
 
     pub fn assign_deref(&mut self, pointer: &Expr, assign: &Assign) -> Result<(), Diagnostic> {
-        let address = Reg(1);
-        let value = Reg(2);
-        let region = self.pointer(pointer, address, false)?;
-        let op = match assign.op {
+        let region = self.pointer(pointer, Reg(1), false)?;
+        self.assign_through(region, assign)
+    }
+
+    pub fn operator(&self, assign: &Assign) -> Result<Option<AluOp>, Diagnostic> {
+        Ok(match assign.op {
             AssignOp::Set => None,
             AssignOp::Add => Some(AluOp::Add),
             AssignOp::Sub => Some(AluOp::Sub),
@@ -337,8 +347,13 @@ impl Generator<'_> {
             AssignOp::BitOr => Some(AluOp::Or),
             AssignOp::BitXor => Some(AluOp::Xor),
             _ => return Err(unsupported("this operator", assign.span)),
-        };
-        match op {
+        })
+    }
+
+    pub fn assign_through(&mut self, region: Region, assign: &Assign) -> Result<(), Diagnostic> {
+        let address = Reg(1);
+        let value = Reg(2);
+        match self.operator(assign)? {
             Some(op) => {
                 self.code.push(Code::Read {
                     dst: value,

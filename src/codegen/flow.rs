@@ -149,6 +149,7 @@ impl Generator<'_> {
             Expr::Var { .. }
             | Expr::Cast { .. }
             | Expr::Call { .. }
+            | Expr::Index { .. }
             | Expr::Unary {
                 op: UnaryOp::Deref, ..
             } => {

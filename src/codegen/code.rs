@@ -17,6 +17,7 @@ pub enum Code {
     Branch(Flag, Label),
     Call(Label),
     Address { dst: Reg, slot: Slot, high: bool },
+    AddAddress { dst: Reg, slot: Slot },
     Read { dst: Reg, a: Reg, region: Region },
     Write { src: Reg, a: Reg, region: Region },
 }
@@ -51,6 +52,12 @@ pub fn lower(code: &[Code], layout: &Layout) -> Vec<Instruction> {
                 let address = layout.addresses[slot.0];
                 let imm = if high { address >> 8 } else { address } as u8;
                 instructions.push(Instruction::Ldi { dst, imm });
+            }
+            Code::AddAddress { dst, slot } => {
+                let imm = layout.addresses[slot.0] as u8;
+                if imm != 0 {
+                    instructions.push(Instruction::Adi { dst, imm });
+                }
             }
             Code::Read { dst, a, region } => instructions.push(Instruction::Rd {
                 dst,

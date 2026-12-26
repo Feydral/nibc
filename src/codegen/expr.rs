@@ -83,6 +83,7 @@ fn immediate(op: AluOp, value: u8) -> Option<u8> {
 pub fn has_call(expr: &Expr) -> bool {
     match expr {
         Expr::Call { .. } => true,
+        Expr::Index { base, index, .. } => has_call(base) || has_call(index),
         Expr::Cast { operand, .. } | Expr::Unary { operand, .. } => has_call(operand),
         Expr::Binary { lhs, rhs, .. } => has_call(lhs) || has_call(rhs),
         _ => false,
@@ -114,6 +115,9 @@ pub fn registers_needed(expr: &Expr) -> u8 {
                 lhs.max(rhs)
             }
         }
+        Expr::Index { base, index, .. } => registers_needed(base)
+            .max(registers_needed(index).saturating_add(1))
+            .max(2),
         _ => 1,
     }
 }
@@ -147,6 +151,7 @@ impl Generator<'_> {
                 Ty::Ptr(_) => self.address_as_integer(operand, dst, false)?,
                 _ => self.expr(operand, dst)?,
             },
+            Expr::Index { base, index, .. } => self.load_element(base, index, dst)?,
             Expr::Sizeof { .. } => {
                 let imm = self.word_literal(expr).unwrap_or_default() as u8;
                 self.emit(Instruction::Ldi { dst, imm });

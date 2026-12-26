@@ -1,3 +1,4 @@
+mod arrays;
 mod calls;
 mod code;
 mod expr;
@@ -20,7 +21,7 @@ use crate::codegen::code::{Code, Label};
 use crate::codegen::flow::Loop;
 use crate::codegen::isa::{AluOp, Instruction, Reg};
 use crate::codegen::liveness::Functions;
-use crate::codegen::memory::{Layout, Slot, Slots};
+use crate::codegen::memory::{Full, Layout, Slot, Slots};
 use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
 use crate::codegen::regions::{Region, Regions};
 use crate::semantics::infer::Infer;
@@ -102,12 +103,13 @@ pub fn generate(program: &Program, analysis: &Analysis) -> Result<Output, Diagno
         next += 1;
     }
 
-    let Some((code, layout)) = generator.allocate(static_count) else {
-        return Err(Diagnostic::new(
-            "the variables do not fit into data memory",
-            main_span,
-        ));
-    };
+    let (code, layout) = generator.allocate(static_count).map_err(|full| {
+        let message = match full {
+            Full::Memory => "the variables do not fit into data memory",
+            Full::Page => "the variables behind a pointer do not fit into one page of 256 bytes",
+        };
+        Diagnostic::new(message, main_span)
+    })?;
     let instructions = code::lower(&code, &layout);
     if instructions.len() > PROGRAM_SIZE {
         return Err(Diagnostic::new(
@@ -158,10 +160,12 @@ fn span_of(stmt: &Stmt) -> Span {
 }
 
 impl Generator<'_> {
-    fn allocate(&self, static_count: usize) -> Option<(Vec<Code>, Layout)> {
+    fn allocate(&self, static_count: usize) -> Result<(Vec<Code>, Layout), Full> {
         let mut pinned: BTreeSet<Slot> = (0..static_count).map(Slot).collect();
         for region in (0..self.regions.len()).map(Region) {
-            pinned.extend(self.regions.members(region));
+            for &slot in self.regions.members(region) {
+                pinned.extend((slot.0..slot.0 + self.slots.size(slot)).map(Slot));
+            }
         }
         let functions = Functions {
             ranges: &self.ranges,
@@ -186,11 +190,24 @@ impl Generator<'_> {
         let layout =
             self.slots
                 .layout(&self.regions, &self.reserved, &pinned, &liveness, &accesses)?;
-        Some((code, layout))
+        Ok((code, layout))
     }
 
     fn emit(&mut self, instruction: Instruction) {
         self.code.push(Code::Instruction(instruction));
+    }
+
+    fn bind_array(&mut self, name: &str, ty: &Type, first: Slot, len: u16) {
+        let ty_info = self.infer.resolve(ty);
+        self.infer.declare(name, ty_info);
+        let region = self.regions.of_variable(first);
+        self.scopes
+            .last_mut()
+            .expect("scope stack is never empty")
+            .insert(
+                name.to_string(),
+                Some(Binding::Array { first, len, region }),
+            );
     }
 
     fn declare(&mut self, name: &str, ty: &Type) -> Option<Binding> {
@@ -209,6 +226,12 @@ impl Generator<'_> {
                 high: self.slots.add(),
                 region: self.regions.add(),
             })
+        } else if let Type::Array { elem, len, .. } = ty
+            && is_byte(elem)
+        {
+            let first = self.slots.add_block(*len as usize);
+            self.bind_array(name, ty, first, *len);
+            return None;
         } else {
             None
         };
@@ -329,6 +352,14 @@ impl Generator<'_> {
             }
             return Ok(());
         }
+        if let Type::Array { elem, len, .. } = &decl.ty
+            && is_byte(elem)
+        {
+            let first = self.slots.add_block(*len as usize);
+            self.array_init(first, *len, &decl.init)?;
+            self.bind_array(&decl.name, &decl.ty, first, *len);
+            return Ok(());
+        }
         if !is_byte(&decl.ty) {
             return Err(unsupported("this type", decl.name_span));
         }
@@ -347,6 +378,9 @@ impl Generator<'_> {
         } = &assign.target
         {
             return self.assign_deref(operand, assign);
+        }
+        if let Expr::Index { base, index, .. } = &assign.target {
+            return self.assign_element(base, index, assign);
         }
         let Expr::Var { name, span } = &assign.target else {
             return Err(unsupported("this assignment target", assign.target.span()));
