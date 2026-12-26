@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::codegen::isa::{Instruction, R0, Reg};
+use crate::codegen::liveness::Liveness;
 use crate::codegen::regions::{Region, Regions};
 
 const DATA_SIZE: u16 = 1024;
@@ -9,7 +10,7 @@ const PAGE_SIZE: u16 = 256;
 const PAGES: u8 = 4;
 const DIRECT_SIZE: u16 = 16;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Slot(pub usize);
 
 pub struct Layout {
@@ -28,7 +29,18 @@ impl Slots {
         Slot(self.count - 1)
     }
 
-    pub fn layout(&self, regions: &Regions, reserved: &BTreeSet<u16>) -> Option<Layout> {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn layout(
+        &self,
+        regions: &Regions,
+        reserved: &BTreeSet<u16>,
+        pinned: &BTreeSet<Slot>,
+        liveness: &Liveness,
+        accesses: &[usize],
+    ) -> Option<Layout> {
         let direct = |address: &u16| address % PAGE_SIZE < DIRECT_SIZE;
         let usable = (IO_END..DATA_SIZE).filter(|address| !reserved.contains(address));
         let mut free: Vec<u16> = usable
@@ -62,11 +74,28 @@ impl Slots {
             }
         }
 
-        let mut rest = free.into_iter();
-        let addresses = addresses
+        for &slot in pinned {
+            if addresses[slot.0].is_none() {
+                addresses[slot.0] = Some((!free.is_empty()).then(|| free.remove(0))?);
+            }
+        }
+
+        let mut shared: Vec<usize> = (0..self.count)
+            .filter(|&slot| addresses[slot].is_none() && accesses[slot] > 0)
+            .collect();
+        shared.sort_by_key(|&slot| usize::MAX - accesses[slot]);
+        for slot in shared {
+            let taken: BTreeSet<u16> = liveness.interference[slot]
+                .iter()
+                .filter_map(|other| addresses[other.0])
+                .collect();
+            addresses[slot] = Some(*free.iter().find(|a| !taken.contains(a))?);
+        }
+        let addresses: Vec<u16> = addresses
             .into_iter()
-            .map(|address| address.or_else(|| rest.next()))
-            .collect::<Option<Vec<u16>>>()?;
+            .map(Option::unwrap_or_default)
+            .collect();
+
         let pages = (0..regions.len())
             .map(Region)
             .map(|region| {

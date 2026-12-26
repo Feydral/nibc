@@ -3,11 +3,13 @@ mod code;
 mod expr;
 mod flow;
 pub mod isa;
+mod liveness;
 mod memory;
 mod pointers;
 mod regions;
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 
 use crate::ast::expr::Expr;
 use crate::ast::ops::{AssignOp, UnaryOp};
@@ -16,7 +18,8 @@ use crate::ast::{Program, Type};
 use crate::codegen::code::{Code, Label};
 use crate::codegen::flow::Loop;
 use crate::codegen::isa::{AluOp, Instruction, Reg};
-use crate::codegen::memory::{Slot, Slots};
+use crate::codegen::liveness::Functions;
+use crate::codegen::memory::{Layout, Slot, Slots};
 use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
 use crate::codegen::regions::{Region, Regions};
 use crate::source::diagnostics::Diagnostic;
@@ -37,6 +40,7 @@ struct Generator<'a> {
     reserved: BTreeSet<u16>,
     parameter_regions: HashMap<(usize, usize), Region>,
     return_regions: HashMap<usize, Region>,
+    ranges: HashMap<usize, Range<usize>>,
     labels: HashMap<String, Label>,
     label_count: usize,
     loops: Vec<Loop>,
@@ -72,6 +76,7 @@ pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
         reserved: BTreeSet::new(),
         parameter_regions: HashMap::new(),
         return_regions: HashMap::new(),
+        ranges: HashMap::new(),
         labels: HashMap::new(),
         label_count: 0,
         loops: Vec::new(),
@@ -82,23 +87,23 @@ pub fn generate(program: &Program) -> Result<Output, Diagnostic> {
     for item in &program.statics {
         generator.declare(&item.name, &item.ty);
     }
+    let static_count = generator.slots.count();
     generator.function_label(main);
     let mut next = 0;
     while let Some(&id) = generator.pending.get(next) {
+        let start = generator.code.len();
         generator.function(id)?;
+        generator.ranges.insert(id, start..generator.code.len());
         next += 1;
     }
 
-    let layout = generator
-        .slots
-        .layout(&generator.regions, &generator.reserved);
-    let Some(layout) = layout else {
+    let Some((code, layout)) = generator.allocate(static_count) else {
         return Err(Diagnostic::new(
             "the variables do not fit into data memory",
             main_span,
         ));
     };
-    let instructions = code::lower(&generator.code, &layout);
+    let instructions = code::lower(&code, &layout);
     if instructions.len() > PROGRAM_SIZE {
         return Err(Diagnostic::new(
             format!(
@@ -148,6 +153,37 @@ fn span_of(stmt: &Stmt) -> Span {
 }
 
 impl Generator<'_> {
+    fn allocate(&self, static_count: usize) -> Option<(Vec<Code>, Layout)> {
+        let mut pinned: BTreeSet<Slot> = (0..static_count).map(Slot).collect();
+        for region in (0..self.regions.len()).map(Region) {
+            pinned.extend(self.regions.members(region));
+        }
+        let functions = Functions {
+            ranges: &self.ranges,
+            labels: &self.function_labels,
+            calls: &self.calls,
+        };
+        let count = self.slots.count();
+        let liveness = liveness::analyze(&self.code, &functions, &pinned, count);
+        let code: Vec<Code> = self
+            .code
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !liveness.dead_stores.contains(index))
+            .map(|(_, item)| *item)
+            .collect();
+        let mut accesses = vec![0; count];
+        for item in &code {
+            if let Code::Load { slot, .. } | Code::Store { slot, .. } = item {
+                accesses[slot.0] += 1;
+            }
+        }
+        let layout =
+            self.slots
+                .layout(&self.regions, &self.reserved, &pinned, &liveness, &accesses)?;
+        Some((code, layout))
+    }
+
     fn emit(&mut self, instruction: Instruction) {
         self.code.push(Code::Instruction(instruction));
     }
