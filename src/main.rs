@@ -1,8 +1,10 @@
 use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::process::exit;
 use std::rc::Rc;
 use std::{env, fs};
 
+use nibc::codegen;
 use nibc::lexer::tokenize;
 use nibc::parser::Parser;
 use nibc::preprocessor::preprocess;
@@ -22,11 +24,20 @@ fn report(file: &SourceFile, diagnostics: &[Diagnostic]) -> ! {
     exit(1);
 }
 
+fn write_binary(path: &Path, bytes: &[u8]) {
+    if let Err(err) = fs::write(path, bytes) {
+        eprintln!("error: cannot write '{}': {}", path.display(), err);
+        exit(1);
+    }
+}
+
 fn main() {
     let Some(path) = env::args().nth(1) else {
         eprintln!("usage: nibc <file>");
         exit(1);
     };
+
+    let output = Path::new(&path).with_extension("bin");
 
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
@@ -57,7 +68,10 @@ fn main() {
             if let Err(diagnostics) = semantics::check(&program) {
                 report(&file, &diagnostics);
             }
-            println!("{:#?}", program);
+            match codegen::generate(&program) {
+                Ok(instructions) => write_binary(&output, &codegen::assemble(&instructions)),
+                Err(diagnostic) => report(&file, &[diagnostic]),
+            }
         }
         Err(diagnostic) => report(&file, &[diagnostic]),
     }
