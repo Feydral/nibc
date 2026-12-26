@@ -61,17 +61,15 @@ bool readPixel(uint8 x, uint8 y) {
 }
 
 /// Sets all pixels on the screen.
-void setScreen() {
-    uint8* ptr = MMIO_SET_SCREEN as uint8*;
-    *ptr = 1;
+void fillScreen(bool on) {
+    if (on) {
+        uint8* ptr = MMIO_SET_SCREEN as uint8*;
+        *ptr = 1;
+    } else {
+        uint8* ptr = MMIO_RESET_SCREEN as uint8*;
+        *ptr = 1;
+    }
 }
-
-/// Resets all pixels on the screen.
-void resetScreen() {
-    uint8* ptr = MMIO_RESET_SCREEN as uint8*;
-    *ptr = 1;
-}
-
 
 // ================================
 // Number Display
