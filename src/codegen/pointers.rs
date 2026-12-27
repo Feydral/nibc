@@ -37,7 +37,13 @@ pub fn is_byte(ty: &Type) -> bool {
 }
 
 pub fn is_byte_pointer(ty: &Type) -> bool {
-    matches!(ty, Type::Ptr(pointee) if is_byte(pointee))
+    match ty {
+        Type::Ptr(pointee) => match pointee.as_ref() {
+            Type::Array { elem, .. } => is_byte(elem),
+            pointee => is_byte(pointee),
+        },
+        _ => false,
+    }
 }
 
 pub fn size_of(ty: &Type) -> u8 {
@@ -88,7 +94,10 @@ impl Generator<'_> {
                 ..
             } => match operand.as_ref() {
                 Expr::Var { name, span } => {
-                    let slot = self.variable(name, *span)?;
+                    let slot = match self.lookup(name) {
+                        Some(Binding::Array { first, .. }) => first,
+                        _ => self.variable(name, *span)?,
+                    };
                     self.code.push(Code::Address {
                         dst,
                         slot,
@@ -164,6 +173,23 @@ impl Generator<'_> {
     }
 
     pub fn offset(
+        &mut self,
+        op: AluOp,
+        lhs: &Expr,
+        rhs: &Expr,
+        reg: Reg,
+        with_high: bool,
+    ) -> Result<Region, Diagnostic> {
+        for operand in [lhs, rhs] {
+            let ty = self.infer.infer(operand);
+            if self.infer.pointed_array(ty).is_some() {
+                return Err(unsupported("arithmetic on array pointers", operand.span()));
+            }
+        }
+        self.offset_bytes(op, lhs, rhs, reg, with_high)
+    }
+
+    pub fn offset_bytes(
         &mut self,
         op: AluOp,
         lhs: &Expr,
@@ -323,7 +349,16 @@ impl Generator<'_> {
         Ok(())
     }
 
+    fn check_single_value(&self, pointer: &Expr) -> Result<(), Diagnostic> {
+        let ty = self.infer.infer(pointer);
+        if self.infer.pointed_array(ty).is_some() {
+            return Err(unsupported("copying arrays", pointer.span()));
+        }
+        Ok(())
+    }
+
     pub fn deref(&mut self, pointer: &Expr, dst: Reg) -> Result<(), Diagnostic> {
+        self.check_single_value(pointer)?;
         let region = self.pointer(pointer, dst, false)?;
         self.code.push(Code::Read {
             dst,
@@ -334,6 +369,7 @@ impl Generator<'_> {
     }
 
     pub fn assign_deref(&mut self, pointer: &Expr, assign: &Assign) -> Result<(), Diagnostic> {
+        self.check_single_value(pointer)?;
         let region = self.pointer(pointer, Reg(1), false)?;
         self.assign_through(region, assign)
     }

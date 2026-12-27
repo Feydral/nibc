@@ -1,4 +1,5 @@
 use crate::ast::expr::Expr;
+use crate::ast::ops::UnaryOp;
 use crate::ast::stmt::Assign;
 use crate::codegen::code::Code;
 use crate::codegen::expr::next;
@@ -16,19 +17,34 @@ pub enum Element {
     Indirect(Region),
 }
 
+fn out_of_bounds(index: &Expr) -> Diagnostic {
+    Diagnostic::new("this index is out of bounds", index.span())
+}
+
 impl Generator<'_> {
     pub fn element(&mut self, base: &Expr, index: &Expr, reg: Reg) -> Result<Element, Diagnostic> {
         if self.infer.infer(base).is_ptr() {
             let region = self.offset(AluOp::Add, base, index, reg, false)?;
             return Ok(Element::Indirect(region));
         }
+        if let Expr::Unary {
+            op: UnaryOp::Deref,
+            operand,
+            ..
+        } = base
+        {
+            let ty = self.infer.infer(base);
+            let len = self.infer.array(ty).map_or(0, |(_, len)| len);
+            if self.word_literal(index).is_some_and(|value| value >= len) {
+                return Err(out_of_bounds(index));
+            }
+            let region = self.offset_bytes(AluOp::Add, operand, index, reg, false)?;
+            return Ok(Element::Indirect(region));
+        }
         let (first, len, region) = self.array(base)?;
         if let Some(value) = self.word_literal(index) {
             if value >= len {
-                return Err(Diagnostic::new(
-                    format!("index {} is out of bounds", value),
-                    index.span(),
-                ));
+                return Err(out_of_bounds(index));
             }
             return Ok(Element::Direct(Slot(first.0 + value as usize)));
         }
@@ -74,6 +90,14 @@ impl Generator<'_> {
     ) -> Result<Region, Diagnostic> {
         if self.infer.infer(base).is_ptr() {
             return self.offset(AluOp::Add, base, index, dst, with_high);
+        }
+        if let Expr::Unary {
+            op: UnaryOp::Deref,
+            operand,
+            ..
+        } = base
+        {
+            return self.offset_bytes(AluOp::Add, operand, index, dst, with_high);
         }
         let (first, _, region) = self.array(base)?;
         if let Element::Direct(slot) = self.element(base, index, dst)? {

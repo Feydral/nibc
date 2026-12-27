@@ -2,9 +2,24 @@
 #include <../std/caps.nib>
 
 void main() {
+    uint8[10] data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    uint16 sum = sum(&data);
+    writeNumber(sum as uint8);
+
     for (uint8 x = 0; x < CAPS_SCREEN_WIDTH; x++) {
         for (uint8 y = 0; y < CAPS_SCREEN_HEIGHT; y++) {
             drawPixel(x, y);
         }
     }
+}
+
+uint16 sum(uint8[10]* array) {
+    uint16 result = 0;
+
+    for (uint8 i = 0; i < 10; i++) {
+        result += (*array)[i] as uint16;
+    }
+
+    return result;
 }

@@ -32,6 +32,20 @@ impl<'a> Infer<'a> {
         }
     }
 
+    pub fn array(&self, ty: Ty) -> Option<(Ty, u16)> {
+        match ty {
+            Ty::Array(id) => Some(self.analysis.types.arrays[id]),
+            _ => None,
+        }
+    }
+
+    pub fn pointed_array(&self, ty: Ty) -> Option<(Ty, u16)> {
+        match ty {
+            Ty::Ptr(id) => self.array(self.analysis.types.ptrs[id]),
+            _ => None,
+        }
+    }
+
     pub fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
     }
