@@ -39,11 +39,24 @@ impl<'a> Infer<'a> {
         }
     }
 
-    pub fn pointed_array(&self, ty: Ty) -> Option<(Ty, u16)> {
+    pub fn pointed_size(&self, ty: Ty) -> Option<u16> {
         match ty {
-            Ty::Ptr(id) => self.array(self.analysis.types.ptrs[id]),
+            Ty::Ptr(id) => Some(self.size_of(self.analysis.types.ptrs[id])),
             _ => None,
         }
+    }
+
+    pub fn size_of(&self, ty: Ty) -> u16 {
+        let size = self.analysis.types.size_of(ty);
+        size.map_or(u16::MAX, |size| size.min(u16::MAX as u64) as u16)
+    }
+
+    pub fn field(&self, ty: Ty, name: &str) -> Option<(u16, Ty, usize)> {
+        let Ty::Struct(id) = ty else {
+            return None;
+        };
+        let field = self.analysis.types.field(id, name)?;
+        Some((field.offset as u16, field.ty, id))
     }
 
     pub fn push_scope(&mut self) {

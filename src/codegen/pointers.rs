@@ -22,8 +22,9 @@ pub enum Binding {
     },
     Array {
         first: Slot,
-        len: u16,
-        region: Region,
+    },
+    Struct {
+        first: Slot,
     },
     Pointer {
         low: Slot,
@@ -40,6 +41,7 @@ pub fn is_byte_pointer(ty: &Type) -> bool {
     match ty {
         Type::Ptr(pointee) => match pointee.as_ref() {
             Type::Array { elem, .. } => is_byte(elem),
+            Type::Struct { .. } => true,
             pointee => is_byte(pointee),
         },
         _ => false,
@@ -91,38 +93,34 @@ impl Generator<'_> {
             Expr::Unary {
                 op: UnaryOp::AddrOf,
                 operand,
-                ..
+                span,
             } => match operand.as_ref() {
-                Expr::Var { name, span } => {
-                    let slot = match self.lookup(name) {
-                        Some(Binding::Array { first, .. }) => first,
-                        _ => self.variable(name, *span)?,
-                    };
-                    self.code.push(Code::Address {
-                        dst,
-                        slot,
-                        high: false,
-                    });
-                    if with_high {
-                        let dst = next(dst, expr)?;
-                        self.code.push(Code::Address {
-                            dst,
-                            slot,
-                            high: true,
-                        });
-                    }
-                    Ok(self.regions.of_variable(slot))
-                }
                 Expr::Unary {
                     op: UnaryOp::Deref,
                     operand,
                     ..
                 } => self.pointer(operand, dst, with_high),
-                Expr::Index { base, index, .. } => {
-                    self.element_address(base, index, dst, with_high)
+                Expr::Var { name, .. }
+                    if !matches!(
+                        self.lookup(name),
+                        Some(Binding::Byte(_) | Binding::Array { .. } | Binding::Struct { .. })
+                    ) =>
+                {
+                    Err(unsupported("this address", *span))
                 }
-                _ => Err(unsupported("this address", expr.span())),
+                place => self.place_address(place, dst, with_high, *span),
             },
+            Expr::Field { .. } => {
+                let pair = pair(dst, expr)?;
+                if with_high {
+                    self.load_word_place(expr, pair)?;
+                } else {
+                    let place = self.locate_place(expr, dst)?;
+                    let place = self.reach(place, 1);
+                    self.load_byte(place, dst);
+                }
+                self.field_region(expr)
+            }
             Expr::Cast { operand, ty, span } if is_byte_pointer(ty) => {
                 let from = self.infer.infer(operand);
                 if from.is_ptr() {
@@ -182,8 +180,11 @@ impl Generator<'_> {
     ) -> Result<Region, Diagnostic> {
         for operand in [lhs, rhs] {
             let ty = self.infer.infer(operand);
-            if self.infer.pointed_array(ty).is_some() {
-                return Err(unsupported("arithmetic on array pointers", operand.span()));
+            if self.infer.pointed_size(ty).is_some_and(|size| size != 1) {
+                return Err(unsupported(
+                    "arithmetic on array or struct pointers",
+                    operand.span(),
+                ));
             }
         }
         self.offset_bytes(op, lhs, rhs, reg, with_high)
@@ -349,31 +350,6 @@ impl Generator<'_> {
         Ok(())
     }
 
-    fn check_single_value(&self, pointer: &Expr) -> Result<(), Diagnostic> {
-        let ty = self.infer.infer(pointer);
-        if self.infer.pointed_array(ty).is_some() {
-            return Err(unsupported("copying arrays", pointer.span()));
-        }
-        Ok(())
-    }
-
-    pub fn deref(&mut self, pointer: &Expr, dst: Reg) -> Result<(), Diagnostic> {
-        self.check_single_value(pointer)?;
-        let region = self.pointer(pointer, dst, false)?;
-        self.code.push(Code::Read {
-            dst,
-            a: dst,
-            region,
-        });
-        Ok(())
-    }
-
-    pub fn assign_deref(&mut self, pointer: &Expr, assign: &Assign) -> Result<(), Diagnostic> {
-        self.check_single_value(pointer)?;
-        let region = self.pointer(pointer, Reg(1), false)?;
-        self.assign_through(region, assign)
-    }
-
     pub fn operator(&self, assign: &Assign) -> Result<Option<AluOp>, Diagnostic> {
         Ok(match assign.op {
             AssignOp::Set => None,
@@ -384,34 +360,5 @@ impl Generator<'_> {
             AssignOp::BitXor => Some(AluOp::Xor),
             _ => return Err(unsupported("this operator", assign.span)),
         })
-    }
-
-    pub fn assign_through(&mut self, region: Region, assign: &Assign) -> Result<(), Diagnostic> {
-        let address = Reg(1);
-        let value = Reg(2);
-        match self.operator(assign)? {
-            Some(op) => {
-                self.code.push(Code::Read {
-                    dst: value,
-                    a: address,
-                    region,
-                });
-                let other = Reg(3);
-                self.expr(&assign.value, other)?;
-                self.emit(Instruction::Alu {
-                    op,
-                    dst: value,
-                    a: value,
-                    b: other,
-                });
-            }
-            None => self.expr(&assign.value, value)?,
-        }
-        self.code.push(Code::Write {
-            src: value,
-            a: address,
-            region,
-        });
-        Ok(())
     }
 }

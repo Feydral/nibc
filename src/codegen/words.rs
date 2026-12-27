@@ -122,6 +122,7 @@ impl Generator<'_> {
                 };
                 self.word_binary(op, lhs, rhs, reg)?;
             }
+            Expr::Field { .. } => self.load_word_place(expr, dst)?,
             Expr::Call {
                 name,
                 name_span,

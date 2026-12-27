@@ -10,16 +10,44 @@ pub struct Label(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
     Instruction(Instruction),
-    Load { dst: Reg, slot: Slot },
-    Store { src: Reg, slot: Slot, scratch: Reg },
+    Load {
+        dst: Reg,
+        slot: Slot,
+    },
+    Store {
+        src: Reg,
+        slot: Slot,
+        scratch: Reg,
+    },
     Label(Label),
     Jump(Label),
     Branch(Flag, Label),
     Call(Label),
-    Address { dst: Reg, slot: Slot, high: bool },
-    AddAddress { dst: Reg, slot: Slot },
-    Read { dst: Reg, a: Reg, region: Region },
-    Write { src: Reg, a: Reg, region: Region },
+    Address {
+        dst: Reg,
+        slot: Slot,
+        high: bool,
+    },
+    AddAddress {
+        dst: Reg,
+        slot: Slot,
+    },
+    Page {
+        dst: Reg,
+        region: Region,
+    },
+    Read {
+        dst: Reg,
+        a: Reg,
+        region: Region,
+        offset: u8,
+    },
+    Write {
+        src: Reg,
+        a: Reg,
+        region: Region,
+        offset: u8,
+    },
 }
 
 pub fn lower(code: &[Code], layout: &Layout) -> Vec<Instruction> {
@@ -59,17 +87,31 @@ pub fn lower(code: &[Code], layout: &Layout) -> Vec<Instruction> {
                     instructions.push(Instruction::Adi { dst, imm });
                 }
             }
-            Code::Read { dst, a, region } => instructions.push(Instruction::Rd {
+            Code::Page { dst, region } => instructions.push(Instruction::Ldi {
+                dst,
+                imm: layout.pages[region.0],
+            }),
+            Code::Read {
+                dst,
+                a,
+                region,
+                offset,
+            } => instructions.push(Instruction::Rd {
                 dst,
                 a,
                 part: layout.pages[region.0],
-                offset: 0,
+                offset,
             }),
-            Code::Write { src, a, region } => instructions.push(Instruction::Wrt {
+            Code::Write {
+                src,
+                a,
+                region,
+                offset,
+            } => instructions.push(Instruction::Wrt {
                 src,
                 a,
                 part: layout.pages[region.0],
-                offset: 0,
+                offset,
             }),
             Code::Label(label) => {
                 targets.insert(label, instructions.len() as u16);

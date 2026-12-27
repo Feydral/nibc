@@ -6,6 +6,7 @@ mod flow;
 pub mod isa;
 mod liveness;
 mod memory;
+mod places;
 mod pointers;
 mod regions;
 mod words;
@@ -14,7 +15,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use crate::ast::expr::Expr;
-use crate::ast::ops::{AssignOp, UnaryOp};
+use crate::ast::ops::AssignOp;
 use crate::ast::stmt::{Assign, Stmt, VarDecl};
 use crate::ast::{Program, Type};
 use crate::codegen::code::{Code, Label};
@@ -22,10 +23,12 @@ use crate::codegen::flow::Loop;
 use crate::codegen::isa::{AluOp, Instruction, Reg};
 use crate::codegen::liveness::Functions;
 use crate::codegen::memory::{Full, Layout, Slot, Slots};
+use crate::codegen::places::Place;
 use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
 use crate::codegen::regions::{Region, Regions};
 use crate::semantics::infer::Infer;
 use crate::semantics::info::Analysis;
+use crate::semantics::ty::Ty;
 use crate::source::diagnostics::Diagnostic;
 use crate::source::span::Span;
 
@@ -45,6 +48,7 @@ struct Generator<'a> {
     reserved: BTreeSet<u16>,
     parameter_regions: HashMap<(usize, usize), Region>,
     return_regions: HashMap<usize, Region>,
+    field_regions: HashMap<(usize, u16), Region>,
     ranges: HashMap<usize, Range<usize>>,
     labels: HashMap<String, Label>,
     label_count: usize,
@@ -82,6 +86,7 @@ pub fn generate(program: &Program, analysis: &Analysis) -> Result<Output, Diagno
         reserved: BTreeSet::new(),
         parameter_regions: HashMap::new(),
         return_regions: HashMap::new(),
+        field_regions: HashMap::new(),
         ranges: HashMap::new(),
         labels: HashMap::new(),
         label_count: 0,
@@ -197,19 +202,6 @@ impl Generator<'_> {
         self.code.push(Code::Instruction(instruction));
     }
 
-    fn bind_array(&mut self, name: &str, ty: &Type, first: Slot, len: u16) {
-        let ty_info = self.infer.resolve(ty);
-        self.infer.declare(name, ty_info);
-        let region = self.regions.of_variable(first);
-        self.scopes
-            .last_mut()
-            .expect("scope stack is never empty")
-            .insert(
-                name.to_string(),
-                Some(Binding::Array { first, len, region }),
-            );
-    }
-
     fn declare(&mut self, name: &str, ty: &Type) -> Option<Binding> {
         let ty_info = self.infer.resolve(ty);
         self.infer.declare(name, ty_info);
@@ -226,20 +218,30 @@ impl Generator<'_> {
                 high: self.slots.add(),
                 region: self.regions.add(),
             })
-        } else if let Type::Array { elem, len, .. } = ty
-            && is_byte(elem)
-        {
-            let first = self.slots.add_block(*len as usize);
-            self.bind_array(name, ty, first, *len);
-            return None;
+        } else if ty_info.is_aggregate() {
+            let first = self.block_of(ty_info);
+            Some(match ty_info.is_struct() {
+                true => Binding::Struct { first },
+                false => Binding::Array { first },
+            })
         } else {
             None
         };
+        self.bind(name, binding);
+        binding
+    }
+
+    fn block_of(&mut self, ty: Ty) -> Slot {
+        let first = self.slots.add_block(self.infer.size_of(ty) as usize);
+        self.regions.of_variable(first);
+        first
+    }
+
+    fn bind(&mut self, name: &str, binding: Option<Binding>) {
         self.scopes
             .last_mut()
             .expect("scope stack is never empty")
             .insert(name.to_string(), binding);
-        binding
     }
 
     fn push_scope(&mut self) {
@@ -352,12 +354,18 @@ impl Generator<'_> {
             }
             return Ok(());
         }
-        if let Type::Array { elem, len, .. } = &decl.ty
-            && is_byte(elem)
-        {
-            let first = self.slots.add_block(*len as usize);
-            self.array_init(first, *len, &decl.init)?;
-            self.bind_array(&decl.name, &decl.ty, first, *len);
+        let ty = self.infer.resolve(&decl.ty);
+        if ty.is_aggregate() {
+            let first = self.block_of(ty);
+            self.initialize(Place::direct(first), ty, &decl.init)?;
+            self.infer.declare(&decl.name, ty);
+            self.bind(
+                &decl.name,
+                Some(match ty.is_struct() {
+                    true => Binding::Struct { first },
+                    false => Binding::Array { first },
+                }),
+            );
             return Ok(());
         }
         if !is_byte(&decl.ty) {
@@ -371,20 +379,15 @@ impl Generator<'_> {
     }
 
     fn assign(&mut self, assign: &Assign) -> Result<(), Diagnostic> {
-        if let Expr::Unary {
-            op: UnaryOp::Deref,
-            operand,
-            ..
-        } = &assign.target
-        {
-            return self.assign_deref(operand, assign);
-        }
-        if let Expr::Index { base, index, .. } = &assign.target {
-            return self.assign_element(base, index, assign);
-        }
         let Expr::Var { name, span } = &assign.target else {
-            return Err(unsupported("this assignment target", assign.target.span()));
+            return self.assign_place(assign);
         };
+        if matches!(
+            self.lookup(name),
+            Some(Binding::Array { .. } | Binding::Struct { .. })
+        ) {
+            return self.assign_place(assign);
+        }
         let op = match assign.op {
             AssignOp::Set => None,
             AssignOp::Add => Some(AluOp::Add),

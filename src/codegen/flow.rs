@@ -150,6 +150,7 @@ impl Generator<'_> {
             | Expr::Cast { .. }
             | Expr::Call { .. }
             | Expr::Index { .. }
+            | Expr::Field { .. }
             | Expr::Unary {
                 op: UnaryOp::Deref, ..
             } => {

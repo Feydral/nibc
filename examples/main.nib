@@ -1,8 +1,15 @@
 #include <../std/mmio.nib>
 #include <../std/caps.nib>
 
+struct Person {
+    uint8 age,
+    uint16 id,
+}
+
 void main() {
     uint8[10] data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+    Person person = Person { age: 23, id: 0 };
 
     uint16 sum = sum(&data);
     writeNumber(sum as uint8);
