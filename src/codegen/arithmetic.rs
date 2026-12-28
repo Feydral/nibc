@@ -118,6 +118,10 @@ impl Generator<'_> {
 
     fn multiply_constant8(&mut self, value: &Expr, factor: u8, dst: Reg) -> Result<(), Diagnostic> {
         self.expr(value, dst)?;
+        self.scale(dst, factor, value)
+    }
+
+    pub fn scale(&mut self, dst: Reg, factor: u8, value: &Expr) -> Result<(), Diagnostic> {
         if factor == 0 {
             self.emit(Instruction::Ldi { dst, imm: 0 });
             return Ok(());

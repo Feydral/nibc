@@ -48,6 +48,9 @@ impl Generator<'_> {
         match expr {
             Expr::Var { name, span } => match self.lookup(name) {
                 Some(Binding::Byte(slot)) => Ok(Place::direct(slot)),
+                Some(Binding::Word { low, .. } | Binding::Pointer { low, .. }) => {
+                    Ok(Place::direct(low))
+                }
                 Some(Binding::Array { first, .. } | Binding::Struct { first }) => {
                     Ok(Place::direct(first))
                 }
@@ -96,16 +99,14 @@ impl Generator<'_> {
         let Some((elem, len)) = self.infer.array(ty) else {
             return Err(unsupported("this array expression", base.span()));
         };
-        if self.infer.size_of(elem) != 1 {
-            return Err(unsupported("arrays of this element type", base.span()));
-        }
+        let size = self.infer.size_of(elem);
         let constant = self.word_literal(index);
         if constant.is_some_and(|value| value >= len) {
             return Err(Diagnostic::new("this index is out of bounds", index.span()));
         }
         let place = self.locate_place(base, reg)?;
         if let Some(value) = constant {
-            return Ok(place.at(value));
+            return Ok(place.at(value * size));
         }
         let used = match place.base {
             Base::Direct(_) => reg,
@@ -115,6 +116,9 @@ impl Generator<'_> {
             self.word(index, used)?;
         } else {
             self.expr(index, used)?;
+        }
+        if size != 1 {
+            self.scale(used, size as u8, index)?;
         }
         match place.base {
             Base::Direct(first) => {
@@ -197,62 +201,62 @@ impl Generator<'_> {
         Ok(())
     }
 
-    pub fn field_region(&mut self, field: &Expr) -> Result<Region, Diagnostic> {
-        let Expr::Field { base, name, .. } = field else {
-            return Err(unsupported("this pointer expression", field.span()));
-        };
-        let ty = self.infer.infer(base);
-        let Some((offset, _, owner)) = self.infer.field(ty, name) else {
-            return Err(unsupported("this field access", field.span()));
-        };
-        Ok(self.member_region(owner, offset))
-    }
-
-    fn member_region(&mut self, owner: usize, offset: u16) -> Region {
-        *self
-            .field_regions
-            .entry((owner, offset))
-            .or_insert_with(|| self.regions.add())
+    fn store_value(&mut self, place: Place, ty: Ty, value: &Expr) -> Result<(), Diagnostic> {
+        if ty.is_ptr() {
+            let source = self.pointer(value, Reg(1), true)?;
+            let region = self.stored_region(ty);
+            self.unify(region, source, value.span())?;
+            self.store_byte(place, Reg(1), Reg(3));
+            self.store_byte(place.at(1), Reg(2), Reg(3));
+        } else if ty == Ty::Uint16 {
+            self.word(value, Reg(1))?;
+            self.store_byte(place, Reg(1), Reg(3));
+            self.store_byte(place.at(1), Reg(2), Reg(3));
+        } else if ty.is_aggregate() {
+            self.initialize(place, ty, value)?;
+        } else {
+            self.expr(value, Reg(1))?;
+            self.store_byte(place, Reg(1), Reg(3));
+        }
+        Ok(())
     }
 
     pub fn initialize(&mut self, target: Place, ty: Ty, value: &Expr) -> Result<(), Diagnostic> {
-        if let Some((elem, len)) = self.infer.array(ty) {
-            if self.infer.size_of(elem) != 1 {
-                return Err(unsupported("arrays of this element type", value.span()));
+        match value {
+            Expr::Struct { fields, .. } => {
+                for field in fields {
+                    let Some((offset, field_ty, _)) = self.infer.field(ty, &field.name) else {
+                        return Err(unsupported("this field", field.name_span));
+                    };
+                    self.store_value(target.at(offset), field_ty, &field.value)?;
+                }
             }
-            let Base::Direct(first) = target.base else {
-                return Err(unsupported("this initializer", value.span()));
-            };
-            return self.array_init(first, target.offset, len, value);
-        }
-        let Expr::Struct { fields, .. } = value else {
-            if !ty.is_struct() {
-                return Err(unsupported("this initializer", value.span()));
+            Expr::ArrayLit { .. } | Expr::ArrayRepeat { .. } => {
+                let Some((elem, len)) = self.infer.array(ty) else {
+                    return Err(unsupported("this initializer", value.span()));
+                };
+                let size = self.infer.size_of(elem);
+                let bytes = matches!(elem, Ty::Uint8 | Ty::Bool);
+                if let (true, Base::Direct(first)) = (bytes, target.base) {
+                    return self.array_init(first, target.offset, len, value);
+                }
+                if let Expr::ArrayLit { elems, .. } = value {
+                    for (index, item) in (0..).zip(elems) {
+                        self.store_value(target.at(index * size), elem, item)?;
+                    }
+                } else if let Expr::ArrayRepeat { value: item, .. } = value {
+                    self.store_value(target, elem, item)?;
+                    for index in 1..len {
+                        self.copy(target, target.at(index * size), size);
+                    }
+                }
             }
-            let source = self.locate_place(value, Reg(2))?;
-            self.copy(source, target, self.infer.size_of(ty));
-            return Ok(());
-        };
-        for field in fields {
-            let Some((offset, field_ty, owner)) = self.infer.field(ty, &field.name) else {
-                return Err(unsupported("this field", field.name_span));
-            };
-            let place = target.at(offset);
-            if field_ty.is_ptr() {
-                let source = self.pointer(&field.value, Reg(1), true)?;
-                let region = self.member_region(owner, offset);
-                self.unify(region, source, field.value.span())?;
-                self.store_byte(place, Reg(1), Reg(3));
-                self.store_byte(place.at(1), Reg(2), Reg(3));
-            } else if field_ty == Ty::Uint16 {
-                self.word(&field.value, Reg(1))?;
-                self.store_byte(place, Reg(1), Reg(3));
-                self.store_byte(place.at(1), Reg(2), Reg(3));
-            } else if field_ty.is_aggregate() {
-                self.initialize(place, field_ty, &field.value)?;
-            } else {
-                self.expr(&field.value, Reg(1))?;
-                self.store_byte(place, Reg(1), Reg(3));
+            _ => {
+                if !ty.is_aggregate() {
+                    return Err(unsupported("this initializer", value.span()));
+                }
+                let source = self.locate_place(value, Reg(2))?;
+                self.copy(source, target, self.infer.size_of(ty));
             }
         }
         Ok(())
@@ -302,7 +306,7 @@ impl Generator<'_> {
                 ));
             }
             let source = self.pointer(&assign.value, value.low, true)?;
-            let region = self.field_region(target)?;
+            let region = self.stored_region(ty);
             self.unify(region, source, assign.span)?;
         } else if let Some(op) = op {
             self.load_byte(place, value.low);

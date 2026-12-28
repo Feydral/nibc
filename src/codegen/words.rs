@@ -126,7 +126,11 @@ impl Generator<'_> {
                 };
                 self.word_binary(op, lhs, rhs, reg)?;
             }
-            Expr::Field { .. } => self.load_word_place(expr, dst)?,
+            Expr::Field { .. }
+            | Expr::Index { .. }
+            | Expr::Unary {
+                op: UnaryOp::Deref, ..
+            } => self.load_word_place(expr, dst)?,
             Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => {
                 self.call(expr, reg)?;
             }

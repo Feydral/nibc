@@ -37,19 +37,12 @@ pub fn is_byte(ty: &Type) -> bool {
     matches!(ty, Type::Uint8 | Type::Bool)
 }
 
-pub fn is_byte_pointer(ty: &Type) -> bool {
-    match ty {
-        Type::Ptr(pointee) => match pointee.as_ref() {
-            Type::Array { elem, .. } => is_byte(elem),
-            Type::Struct { .. } => true,
-            pointee => is_byte(pointee),
-        },
-        _ => false,
-    }
+pub fn is_pointer_type(ty: &Type) -> bool {
+    matches!(ty, Type::Ptr(_))
 }
 
 pub fn size_of(ty: &Type) -> u8 {
-    if is_byte_pointer(ty) || *ty == Type::Uint16 {
+    if is_pointer_type(ty) || *ty == Type::Uint16 {
         2
     } else {
         1
@@ -100,28 +93,33 @@ impl Generator<'_> {
                     operand,
                     ..
                 } => self.pointer(operand, dst, with_high),
-                Expr::Var { name, .. }
-                    if !matches!(
-                        self.lookup(name),
-                        Some(Binding::Byte(_) | Binding::Array { .. } | Binding::Struct { .. })
-                    ) =>
-                {
-                    Err(unsupported("this address", *span))
+                place => {
+                    if let Expr::Var { name, .. } = place
+                        && let Some(Binding::Pointer { region, .. }) = self.lookup(name)
+                    {
+                        let ty = self.infer.infer(place);
+                        let stored = self.stored_region(ty);
+                        self.unify(region, stored, *span)?;
+                    }
+                    self.place_address(place, dst, with_high, *span)
                 }
-                place => self.place_address(place, dst, with_high, *span),
             },
-            Expr::Field { .. } => {
-                let pair = pair(dst, expr)?;
+            Expr::Field { .. }
+            | Expr::Index { .. }
+            | Expr::Unary {
+                op: UnaryOp::Deref, ..
+            } => {
                 if with_high {
+                    let pair = pair(dst, expr)?;
                     self.load_word_place(expr, pair)?;
                 } else {
                     let place = self.locate_place(expr, dst)?;
                     let place = self.reach(place, 1);
                     self.load_byte(place, dst);
                 }
-                self.field_region(expr)
+                Ok(self.stored_region(self.infer.infer(expr)))
             }
-            Expr::Cast { operand, ty, span } if is_byte_pointer(ty) => {
+            Expr::Cast { operand, ty, span } if is_pointer_type(ty) => {
                 let from = self.infer.infer(operand);
                 if from.is_ptr() {
                     return self.pointer(operand, dst, with_high);
@@ -173,33 +171,17 @@ impl Generator<'_> {
         reg: Reg,
         with_high: bool,
     ) -> Result<Region, Diagnostic> {
-        for operand in [lhs, rhs] {
-            let ty = self.infer.infer(operand);
-            if self.infer.pointed_size(ty).is_some_and(|size| size != 1) {
-                return Err(unsupported(
-                    "arithmetic on array or struct pointers",
-                    operand.span(),
-                ));
-            }
-        }
-        self.offset_bytes(op, lhs, rhs, reg, with_high)
-    }
-
-    pub fn offset_bytes(
-        &mut self,
-        op: AluOp,
-        lhs: &Expr,
-        rhs: &Expr,
-        reg: Reg,
-        with_high: bool,
-    ) -> Result<Region, Diagnostic> {
         let pointer_first = self.infer.infer(lhs).is_ptr();
         let number = if pointer_first { rhs } else { lhs };
         let pointer = if pointer_first { lhs } else { rhs };
-        if let Some(value) = self.word_literal(number) {
+        let size = self.element_size(pointer);
+        let constant = self
+            .word_literal(number)
+            .map(|value| value.wrapping_mul(size));
+        if let Some(value) = constant {
             self.check_offset(op, pointer, value)?;
         }
-        if let (true, Some(value)) = (pointer_first, self.word_literal(number)) {
+        if let (true, Some(value)) = (pointer_first, constant) {
             let region = self.pointer(lhs, reg, with_high)?;
             let value = if op == AluOp::Sub {
                 value.wrapping_neg()
@@ -217,7 +199,7 @@ impl Generator<'_> {
             }
             return Ok(region);
         }
-        let wide = self.is_wide(number);
+        let wide = size == 1 && self.is_wide(number);
         let mut used = reg;
         let mut region = None;
         let mut parts = Vec::new();
@@ -229,10 +211,15 @@ impl Generator<'_> {
             let two = with_high && (is_pointer || wide);
             if is_pointer {
                 region = Some(self.pointer(operand, used, with_high)?);
-            } else if wide {
-                self.word(operand, used)?;
             } else {
-                self.expr(operand, used)?;
+                if self.is_wide(operand) {
+                    self.word(operand, used)?;
+                } else {
+                    self.expr(operand, used)?;
+                }
+                if size != 1 {
+                    self.scale(used, size as u8, operand)?;
+                }
             }
             let low = used;
             let high = if two {
@@ -260,6 +247,20 @@ impl Generator<'_> {
         Ok(region.expect("pointer arithmetic has a pointer operand"))
     }
 
+    fn element_size(&self, pointer: &Expr) -> u16 {
+        let ty = self.infer.infer(pointer);
+        self.infer.pointed_size(ty).unwrap_or(1)
+    }
+
+    pub fn stored_region(&mut self, ty: Ty) -> Region {
+        if let Some((_, region)) = self.stored_regions.iter().find(|(stored, _)| *stored == ty) {
+            return *region;
+        }
+        let region = self.regions.add();
+        self.stored_regions.push((ty, region));
+        region
+    }
+
     fn constant_address(&self, expr: &Expr) -> Option<u16> {
         match expr {
             Expr::Cast { operand, .. } if self.infer.infer(operand).is_ptr() => {
@@ -273,7 +274,9 @@ impl Generator<'_> {
                     (rhs, lhs)
                 };
                 let base = self.constant_address(pointer)?;
-                let offset = self.word_literal(number)?;
+                let offset = self
+                    .word_literal(number)?
+                    .wrapping_mul(self.element_size(pointer));
                 match op {
                     BinaryOp::Add => Some(base.wrapping_add(offset)),
                     BinaryOp::Sub => Some(base.wrapping_sub(offset)),

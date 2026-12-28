@@ -7,7 +7,7 @@ use crate::codegen::expr::has_call;
 use crate::codegen::isa::{AluOp, Instruction, R0, Reg};
 use crate::codegen::memory::Slot;
 use crate::codegen::places::Place;
-use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer, size_of};
+use crate::codegen::pointers::{Binding, is_byte, is_pointer_type, size_of};
 use crate::codegen::regions::Region;
 use crate::codegen::{Generator, unsupported};
 use crate::semantics::ty::Ty;
@@ -209,7 +209,7 @@ impl Generator<'_> {
     ) -> Result<u8, Diagnostic> {
         let program = self.program;
         let ty = &program.functions[id].params[index].ty;
-        if is_byte_pointer(ty) {
+        if is_pointer_type(ty) {
             let source = self.pointer(arg, reg, true)?;
             let target = self.parameter_region(id, index);
             self.unify(target, source, arg.span())?;

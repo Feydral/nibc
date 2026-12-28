@@ -27,7 +27,7 @@ use crate::codegen::isa::{AluOp, Instruction, Reg};
 use crate::codegen::liveness::Functions;
 use crate::codegen::memory::{Full, Layout, Slot, Slots};
 use crate::codegen::places::Place;
-use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
+use crate::codegen::pointers::{Binding, is_byte, is_pointer_type};
 use crate::codegen::regions::{Region, Regions};
 use crate::codegen::runtime::Routine;
 use crate::semantics::infer::Infer;
@@ -52,7 +52,7 @@ struct Generator<'a> {
     reserved: BTreeSet<u16>,
     parameter_regions: HashMap<(usize, usize), Region>,
     return_regions: HashMap<usize, Region>,
-    field_regions: HashMap<(usize, u16), Region>,
+    stored_regions: Vec<(Ty, Region)>,
     parameter_blocks: HashMap<(usize, usize), Slot>,
     return_blocks: HashMap<usize, Slot>,
     routines: BTreeMap<Routine, Label>,
@@ -94,7 +94,7 @@ pub fn generate(program: &Program, analysis: &Analysis) -> Result<Output, Diagno
         reserved: BTreeSet::new(),
         parameter_regions: HashMap::new(),
         return_regions: HashMap::new(),
-        field_regions: HashMap::new(),
+        stored_regions: Vec::new(),
         parameter_blocks: HashMap::new(),
         return_blocks: HashMap::new(),
         routines: BTreeMap::new(),
@@ -232,14 +232,16 @@ impl Generator<'_> {
         let binding = if is_byte(ty) {
             Some(Binding::Byte(self.slots.add()))
         } else if *ty == Type::Uint16 {
+            let low = self.slots.add_block(2);
             Some(Binding::Word {
-                low: self.slots.add(),
-                high: self.slots.add(),
+                low,
+                high: Slot(low.0 + 1),
             })
-        } else if is_byte_pointer(ty) {
+        } else if is_pointer_type(ty) {
+            let low = self.slots.add_block(2);
             Some(Binding::Pointer {
-                low: self.slots.add(),
-                high: self.slots.add(),
+                low,
+                high: Slot(low.0 + 1),
                 region: self.regions.add(),
             })
         } else if ty_info.is_aggregate() {
@@ -316,7 +318,7 @@ impl Generator<'_> {
                         self.initialize(Place::direct(block), ty, value)?;
                     } else if *return_type == Type::Uint16 {
                         self.word(value, VALUE)?;
-                    } else if is_byte_pointer(return_type) {
+                    } else if is_pointer_type(return_type) {
                         let source = self.pointer(value, VALUE, true)?;
                         let target = self.return_region(self.current);
                         self.unify(target, source, stmt.span)?;
@@ -362,7 +364,7 @@ impl Generator<'_> {
     }
 
     fn var_decl(&mut self, decl: &VarDecl) -> Result<(), Diagnostic> {
-        if is_byte_pointer(&decl.ty) {
+        if is_pointer_type(&decl.ty) {
             let source = self.pointer(&decl.init, VALUE, true)?;
             if let Some(Binding::Pointer { low, high, region }) = self.declare(&decl.name, &decl.ty)
             {
