@@ -1,6 +1,7 @@
 use crate::ast::Type;
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
+use crate::codegen::arithmetic::{fold, is_arithmetic};
 use crate::codegen::code::Code;
 use crate::codegen::isa::{AluOp, Instruction, R0, Reg};
 use crate::codegen::{Generator, unsupported};
@@ -25,14 +26,7 @@ pub fn constant(expr: &Expr) -> Option<u8> {
         },
         Expr::Binary { op, lhs, rhs } => {
             let (lhs, rhs) = (constant(lhs)?, constant(rhs)?);
-            match op {
-                BinaryOp::Add => Some(lhs.wrapping_add(rhs)),
-                BinaryOp::Sub => Some(lhs.wrapping_sub(rhs)),
-                BinaryOp::BitAnd => Some(lhs & rhs),
-                BinaryOp::BitOr => Some(lhs | rhs),
-                BinaryOp::BitXor => Some(lhs ^ rhs),
-                _ => None,
-            }
+            fold(*op, lhs as u16, rhs as u16).map(|value| value as u8)
         }
         _ => None,
     }
@@ -57,17 +51,7 @@ pub fn literal(expr: &Expr) -> Option<u16> {
             operand,
             ..
         } => Some(!literal(operand)?),
-        Expr::Binary { op, lhs, rhs } => {
-            let (lhs, rhs) = (literal(lhs)?, literal(rhs)?);
-            match op {
-                BinaryOp::Add => Some(lhs.wrapping_add(rhs)),
-                BinaryOp::Sub => Some(lhs.wrapping_sub(rhs)),
-                BinaryOp::BitAnd => Some(lhs & rhs),
-                BinaryOp::BitOr => Some(lhs | rhs),
-                BinaryOp::BitXor => Some(lhs ^ rhs),
-                _ => None,
-            }
-        }
+        Expr::Binary { op, lhs, rhs } => fold(*op, literal(lhs)?, literal(rhs)?),
         _ => None,
     }
 }
@@ -82,7 +66,10 @@ fn immediate(op: AluOp, value: u8) -> Option<u8> {
 
 pub fn has_call(expr: &Expr) -> bool {
     match expr {
-        Expr::Call { .. } => true,
+        Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => true,
+        Expr::Struct { fields, .. } => fields.iter().any(|field| has_call(&field.value)),
+        Expr::ArrayLit { elems, .. } => elems.iter().any(has_call),
+        Expr::ArrayRepeat { value, .. } => has_call(value),
         Expr::Index { base, index, .. } => has_call(base) || has_call(index),
         Expr::Field { base, .. } => has_call(base),
         Expr::Cast { operand, .. } | Expr::Unary { operand, .. } => has_call(operand),
@@ -158,12 +145,9 @@ impl Generator<'_> {
                 let imm = self.word_literal(expr).unwrap_or_default() as u8;
                 self.emit(Instruction::Ldi { dst, imm });
             }
-            Expr::Call {
-                name,
-                name_span,
-                args,
-                ..
-            } => self.call(name, *name_span, args, dst)?,
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => {
+                self.call(expr, dst)?;
+            }
             Expr::Unary {
                 op: UnaryOp::Deref, ..
             } => self.load_place(expr, dst)?,
@@ -199,6 +183,7 @@ impl Generator<'_> {
                 | BinaryOp::Ge
                 | BinaryOp::And
                 | BinaryOp::Or => self.materialize(expr, dst)?,
+                op if is_arithmetic(*op) => self.arithmetic(*op, lhs, rhs, dst)?,
                 _ => {
                     let Some(op) = alu_op(*op) else {
                         return Err(unsupported("this operator", expr.span()));

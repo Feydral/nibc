@@ -157,14 +157,9 @@ impl Generator<'_> {
                 };
                 self.offset(op, lhs, rhs, dst, with_high)
             }
-            Expr::Call {
-                name,
-                name_span,
-                args,
-                ..
-            } => {
-                self.call(name, *name_span, args, dst)?;
-                Ok(self.return_region(self.function_id(name)))
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => {
+                let id = self.call(expr, dst)?;
+                Ok(self.return_region(id))
             }
             _ => Err(unsupported("this pointer expression", expr.span())),
         }

@@ -1,3 +1,4 @@
+mod arithmetic;
 mod arrays;
 mod calls;
 mod code;
@@ -9,16 +10,18 @@ mod memory;
 mod places;
 mod pointers;
 mod regions;
+mod runtime;
 mod words;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 use crate::ast::expr::Expr;
-use crate::ast::ops::AssignOp;
+use crate::ast::ops::{AssignOp, BinaryOp};
 use crate::ast::stmt::{Assign, Stmt, VarDecl};
 use crate::ast::{Program, Type};
 use crate::codegen::code::{Code, Label};
+use crate::codegen::expr::has_call;
 use crate::codegen::flow::Loop;
 use crate::codegen::isa::{AluOp, Instruction, Reg};
 use crate::codegen::liveness::Functions;
@@ -26,6 +29,7 @@ use crate::codegen::memory::{Full, Layout, Slot, Slots};
 use crate::codegen::places::Place;
 use crate::codegen::pointers::{Binding, is_byte, is_byte_pointer};
 use crate::codegen::regions::{Region, Regions};
+use crate::codegen::runtime::Routine;
 use crate::semantics::infer::Infer;
 use crate::semantics::info::Analysis;
 use crate::semantics::ty::Ty;
@@ -49,6 +53,10 @@ struct Generator<'a> {
     parameter_regions: HashMap<(usize, usize), Region>,
     return_regions: HashMap<usize, Region>,
     field_regions: HashMap<(usize, u16), Region>,
+    parameter_blocks: HashMap<(usize, usize), Slot>,
+    return_blocks: HashMap<usize, Slot>,
+    routines: BTreeMap<Routine, Label>,
+    routine_users: BTreeSet<usize>,
     ranges: HashMap<usize, Range<usize>>,
     labels: HashMap<String, Label>,
     label_count: usize,
@@ -87,6 +95,10 @@ pub fn generate(program: &Program, analysis: &Analysis) -> Result<Output, Diagno
         parameter_regions: HashMap::new(),
         return_regions: HashMap::new(),
         field_regions: HashMap::new(),
+        parameter_blocks: HashMap::new(),
+        return_blocks: HashMap::new(),
+        routines: BTreeMap::new(),
+        routine_users: BTreeSet::new(),
         ranges: HashMap::new(),
         labels: HashMap::new(),
         label_count: 0,
@@ -107,6 +119,7 @@ pub fn generate(program: &Program, analysis: &Analysis) -> Result<Output, Diagno
         generator.ranges.insert(id, start..generator.code.len());
         next += 1;
     }
+    generator.emit_routines();
 
     let (code, layout) = generator.allocate(static_count).map_err(|full| {
         let message = match full {
@@ -137,6 +150,17 @@ pub fn assemble(instructions: &[Instruction]) -> Vec<u8> {
         .iter()
         .flat_map(|instruction| instruction.encode().to_be_bytes())
         .collect()
+}
+
+fn arithmetic_operator(op: AssignOp) -> Option<BinaryOp> {
+    match op {
+        AssignOp::Mul => Some(BinaryOp::Mul),
+        AssignOp::Div => Some(BinaryOp::Div),
+        AssignOp::Mod => Some(BinaryOp::Mod),
+        AssignOp::Shl => Some(BinaryOp::Shl),
+        AssignOp::Shr => Some(BinaryOp::Shr),
+        _ => None,
+    }
 }
 
 fn unsupported(what: &str, span: Span) -> Diagnostic {
@@ -287,7 +311,10 @@ impl Generator<'_> {
             Stmt::Return(stmt) => {
                 if let Some(value) = &stmt.value {
                     let return_type = &self.program.functions[self.current].return_type;
-                    if *return_type == Type::Uint16 {
+                    if let Some(ty) = self.struct_type(return_type) {
+                        let block = self.return_block(self.current, ty);
+                        self.initialize(Place::direct(block), ty, value)?;
+                    } else if *return_type == Type::Uint16 {
                         self.word(value, VALUE)?;
                     } else if is_byte_pointer(return_type) {
                         let source = self.pointer(value, VALUE, true)?;
@@ -304,12 +331,9 @@ impl Generator<'_> {
                 });
                 Ok(())
             }
-            Stmt::Expr(Expr::Call {
-                name,
-                name_span,
-                args,
-                ..
-            }) => self.call(name, *name_span, args, VALUE),
+            Stmt::Expr(
+                call @ (Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. }),
+            ) => self.call(call, VALUE).map(|_| ()),
             Stmt::If(stmt) => self.if_stmt(stmt),
             Stmt::While(stmt) => self.while_stmt(stmt),
             Stmt::DoWhile(stmt) => self.do_while_stmt(stmt),
@@ -379,6 +403,20 @@ impl Generator<'_> {
     }
 
     fn assign(&mut self, assign: &Assign) -> Result<(), Diagnostic> {
+        if let Some(op) = arithmetic_operator(assign.op) {
+            if has_call(&assign.target) {
+                return Err(unsupported("this operator on a call result", assign.span));
+            }
+            return self.assign(&Assign {
+                op: AssignOp::Set,
+                value: Expr::Binary {
+                    op,
+                    lhs: Box::new(assign.target.clone()),
+                    rhs: Box::new(assign.value.clone()),
+                },
+                ..assign.clone()
+            });
+        }
         let Expr::Var { name, span } = &assign.target else {
             return self.assign_place(assign);
         };

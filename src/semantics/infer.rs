@@ -59,6 +59,25 @@ impl<'a> Infer<'a> {
         Some((field.offset as u16, field.ty, id))
     }
 
+    pub fn takes_this(&self, id: usize) -> bool {
+        self.analysis.functions[id].takes_this
+    }
+
+    pub fn method(&self, ty: Ty, name: &str) -> Option<usize> {
+        let Ty::Struct(id) = ty else {
+            return None;
+        };
+        self.analysis
+            .method_ids
+            .get(&(id, name.to_string()))
+            .copied()
+    }
+
+    pub fn associated(&self, owner: &str, name: &str) -> Option<usize> {
+        let id = self.analysis.types.struct_ids.get(owner)?;
+        self.method(Ty::Struct(*id), name)
+    }
+
     pub fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
     }

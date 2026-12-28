@@ -2,7 +2,7 @@ use crate::ast::expr::Expr;
 use crate::ast::ops::{AssignOp, UnaryOp};
 use crate::ast::stmt::Assign;
 use crate::codegen::code::Code;
-use crate::codegen::expr::next;
+use crate::codegen::expr::{has_call, next};
 use crate::codegen::isa::{AluOp, Instruction, Reg};
 use crate::codegen::memory::Slot;
 use crate::codegen::pointers::Binding;
@@ -72,6 +72,14 @@ impl Generator<'_> {
                 })
             }
             Expr::Index { base, index, .. } => self.element(base, index, reg),
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => {
+                let ty = self.infer.infer(expr);
+                if !ty.is_struct() {
+                    return Err(unsupported("this expression", expr.span()));
+                }
+                let id = self.call(expr, reg)?;
+                Ok(Place::direct(self.return_block(id, ty)))
+            }
             _ => Err(unsupported("this expression", expr.span())),
         }
     }
@@ -250,7 +258,7 @@ impl Generator<'_> {
         Ok(())
     }
 
-    fn copy(&mut self, mut from: Place, mut to: Place, size: u16) {
+    pub fn copy(&mut self, mut from: Place, mut to: Place, size: u16) {
         let value = Reg(3);
         for _ in 0..size {
             from = self.reach(from, 1);
@@ -315,11 +323,12 @@ impl Generator<'_> {
             return Err(unsupported("this operator", assign.span));
         }
         let size = self.infer.size_of(ty);
-        let literal = matches!(
-            assign.value,
-            Expr::Struct { .. } | Expr::ArrayLit { .. } | Expr::ArrayRepeat { .. }
-        );
-        let source = if literal {
+        let buffered = has_call(&assign.value)
+            || matches!(
+                assign.value,
+                Expr::Struct { .. } | Expr::ArrayLit { .. } | Expr::ArrayRepeat { .. }
+            );
+        let source = if buffered {
             let temporary = self.slots.add_block(size as usize);
             self.regions.of_variable(temporary);
             self.initialize(Place::direct(temporary), ty, &assign.value)?;

@@ -149,6 +149,8 @@ impl Generator<'_> {
             Expr::Var { .. }
             | Expr::Cast { .. }
             | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::StaticCall { .. }
             | Expr::Index { .. }
             | Expr::Field { .. }
             | Expr::Unary {

@@ -1,6 +1,7 @@
 use crate::ast::Type;
 use crate::ast::expr::Expr;
 use crate::ast::ops::{BinaryOp, UnaryOp};
+use crate::codegen::arithmetic::is_arithmetic;
 use crate::codegen::code::Code;
 use crate::codegen::expr::{alu_op, constant, has_call, literal, next, registers_needed};
 use crate::codegen::isa::{AluOp, Flag, Instruction, R0, Reg};
@@ -116,6 +117,9 @@ impl Generator<'_> {
                     self.emit(Instruction::Not { dst: byte, a: byte });
                 }
             }
+            Expr::Binary { op, lhs, rhs } if is_arithmetic(*op) => {
+                self.arithmetic_word(*op, lhs, rhs, reg)?;
+            }
             Expr::Binary { op, lhs, rhs } => {
                 let Some(op) = alu_op(*op) else {
                     return Err(unsupported("this operator", expr.span()));
@@ -123,12 +127,9 @@ impl Generator<'_> {
                 self.word_binary(op, lhs, rhs, reg)?;
             }
             Expr::Field { .. } => self.load_word_place(expr, dst)?,
-            Expr::Call {
-                name,
-                name_span,
-                args,
-                ..
-            } => self.call(name, *name_span, args, reg)?,
+            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => {
+                self.call(expr, reg)?;
+            }
             _ => return Err(unsupported("this expression", expr.span())),
         }
         Ok(())

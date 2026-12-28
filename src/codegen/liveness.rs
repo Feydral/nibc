@@ -131,7 +131,7 @@ pub fn analyze(
                         liveness.connect(slot, other);
                     }
                 }
-                Code::Call(label) => {
+                Code::Call(label) if callees.contains_key(&label) => {
                     for id in functions.reachable(callees[&label]) {
                         for &inner in &owned[&id] {
                             for &outer in live {
