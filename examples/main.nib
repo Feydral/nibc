@@ -11,7 +11,7 @@ void main() {
 
     Person person = Person { age: 23, id: 0 };
 
-    uint16 sum = sum(&data);
+    uint16 sum = sum(data);
     writeNumber(sum as uint8);
 
     for (uint8 x = 0; x < CAPS_SCREEN_WIDTH; x++) {
@@ -21,11 +21,11 @@ void main() {
     }
 }
 
-uint16 sum(uint8[10]* array) {
+uint16 sum(uint8[10] array) {
     uint16 result = 0;
 
     for (uint8 i = 0; i < 10; i++) {
-        result += (*array)[i] as uint16;
+        result += array[i] as uint16;
     }
 
     return result;

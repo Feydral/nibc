@@ -78,7 +78,7 @@ impl Generator<'_> {
             Expr::Index { base, index, .. } => self.element(base, index, reg),
             Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StaticCall { .. } => {
                 let ty = self.infer.infer(expr);
-                if !ty.is_struct() {
+                if !ty.is_aggregate() {
                     return Err(unsupported("this expression", expr.span()));
                 }
                 let id = self.call(expr, reg)?;

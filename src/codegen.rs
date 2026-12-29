@@ -314,7 +314,7 @@ impl Generator<'_> {
             Stmt::Return(stmt) => {
                 if let Some(value) = &stmt.value {
                     let return_type = &self.program.functions[self.current].return_type;
-                    if let Some(ty) = self.struct_type(return_type) {
+                    if let Some(ty) = self.aggregate_type(return_type) {
                         let block = self.return_block(self.current, ty);
                         self.initialize(Place::direct(block), ty, value)?;
                     } else if *return_type == Type::Uint16 {

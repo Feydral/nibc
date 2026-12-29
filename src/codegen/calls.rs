@@ -98,8 +98,8 @@ impl Generator<'_> {
         block
     }
 
-    pub fn struct_type(&self, ty: &Type) -> Option<Ty> {
-        matches!(ty, Type::Struct { .. }).then(|| self.infer.resolve(ty))
+    pub fn aggregate_type(&self, ty: &Type) -> Option<Ty> {
+        matches!(ty, Type::Struct { .. } | Type::Array { .. }).then(|| self.infer.resolve(ty))
     }
 
     fn takes_this(&self, id: usize) -> Option<Type> {
@@ -118,7 +118,7 @@ impl Generator<'_> {
         let bytes: usize = this
             + params
                 .iter()
-                .filter(|param| self.struct_type(&param.ty).is_none())
+                .filter(|param| self.aggregate_type(&param.ty).is_none())
                 .map(|param| size_of(&param.ty) as usize)
                 .sum::<usize>();
         if bytes > ARGUMENT_REGISTERS as usize {
@@ -140,7 +140,7 @@ impl Generator<'_> {
         if !(*return_type == Type::Void
             || size_of(return_type) == 2
             || is_byte(return_type)
-            || self.struct_type(return_type).is_some())
+            || self.aggregate_type(return_type).is_some())
         {
             return Err(unsupported("this return type", function.name_span));
         }
@@ -160,10 +160,14 @@ impl Generator<'_> {
             self.store_parameter(&mut register, &[low, high]);
         }
         for (index, param) in function.params.iter().enumerate() {
-            if let Some(ty) = self.struct_type(&param.ty) {
+            if let Some(ty) = self.aggregate_type(&param.ty) {
                 let first = self.param_block(id, index, ty);
                 self.infer.declare(&param.name, ty);
-                self.bind(&param.name, Some(Binding::Struct { first }));
+                let binding = match ty.is_struct() {
+                    true => Binding::Struct { first },
+                    false => Binding::Array { first },
+                };
+                self.bind(&param.name, Some(binding));
                 continue;
             }
             match self.declare(&param.name, &param.ty) {
@@ -235,11 +239,12 @@ impl Generator<'_> {
     ) -> Result<(), Diagnostic> {
         let program = self.program;
         let params = &program.functions[id].params;
-        let structs: Vec<Option<Ty>> = params.iter().map(|p| self.struct_type(&p.ty)).collect();
-        let buffered = structs.iter().any(Option::is_some)
+        let aggregates: Vec<Option<Ty>> =
+            params.iter().map(|p| self.aggregate_type(&p.ty)).collect();
+        let buffered = aggregates.iter().any(Option::is_some)
             && (id == self.current || args.iter().any(has_call) || receiver.is_some_and(has_call));
         if !buffered {
-            for (index, (arg, ty)) in args.iter().zip(&structs).enumerate() {
+            for (index, (arg, ty)) in args.iter().zip(&aggregates).enumerate() {
                 if let Some(ty) = *ty {
                     let block = self.param_block(id, index, ty);
                     self.initialize(Place::direct(block), ty, arg)?;
@@ -250,7 +255,7 @@ impl Generator<'_> {
                 self.receiver_argument(id, receiver)?;
                 register += 2;
             }
-            for (index, (arg, ty)) in args.iter().zip(&structs).enumerate() {
+            for (index, (arg, ty)) in args.iter().zip(&aggregates).enumerate() {
                 if ty.is_none() {
                     register += self.scalar_argument(id, index, arg, Reg(register))?;
                 }
@@ -263,7 +268,7 @@ impl Generator<'_> {
             self.receiver_argument(id, receiver)?;
             scalars.extend(self.spill(Reg(1), 2, Reg(3)));
         }
-        for (index, (arg, ty)) in args.iter().zip(&structs).enumerate() {
+        for (index, (arg, ty)) in args.iter().zip(&aggregates).enumerate() {
             if let Some(ty) = *ty {
                 let temporary = self.block_of(ty);
                 self.initialize(Place::direct(temporary), ty, arg)?;
@@ -362,7 +367,7 @@ impl Generator<'_> {
         self.calls.entry(self.current).or_default().insert(id);
         self.code.push(Code::Call(label));
         let return_type = &self.program.functions[id].return_type;
-        let in_registers = *return_type != Type::Void && self.struct_type(return_type).is_none();
+        let in_registers = *return_type != Type::Void && self.aggregate_type(return_type).is_none();
         if dst != Reg(1) && in_registers {
             for byte in (0..size_of(return_type)).rev() {
                 self.emit(Instruction::Alu {
