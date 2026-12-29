@@ -263,6 +263,39 @@ impl Generator<'_> {
         self.infer.pointed_size(ty).unwrap_or(1)
     }
 
+    pub fn advance_pointer(
+        &mut self,
+        op: AluOp,
+        pointer: &Expr,
+        number: &Expr,
+        value: Pair,
+        reg: Reg,
+    ) -> Result<(), Diagnostic> {
+        let size = self.element_size(pointer);
+        if let Some(constant) = self.word_literal(number) {
+            let offset = constant.wrapping_mul(size);
+            self.check_offset(op, pointer, offset)?;
+            self.add_constant(op, offset, value);
+            return Ok(());
+        }
+        let wide = self.is_wide(number);
+        if wide {
+            self.word(number, reg)?;
+        } else {
+            self.expr(number, reg)?;
+        }
+        let high = if wide && size == 1 {
+            next(reg, number)?
+        } else {
+            R0
+        };
+        if size != 1 {
+            self.scale(reg, size as u8, number)?;
+        }
+        self.combine(op, value, Pair { low: reg, high }, value);
+        Ok(())
+    }
+
     pub fn stored_region(&mut self, ty: Ty) -> Region {
         if let Some((_, region)) = self.stored_regions.iter().find(|(stored, _)| *stored == ty) {
             return *region;

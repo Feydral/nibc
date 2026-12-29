@@ -408,7 +408,7 @@ impl Generator<'_> {
     fn assign(&mut self, assign: &Assign) -> Result<(), Diagnostic> {
         if let Some(op) = arithmetic_operator(assign.op) {
             if has_call(&assign.target) {
-                return Err(unsupported("this operator on a call result", assign.span));
+                return self.assign_once(assign);
             }
             return self.assign(&Assign {
                 op: AssignOp::Set,

@@ -1,3 +1,4 @@
+use crate::ast::Type;
 use crate::ast::expr::Expr;
 use crate::ast::ops::{AssignOp, UnaryOp};
 use crate::ast::stmt::Assign;
@@ -298,13 +299,13 @@ impl Generator<'_> {
             return Ok(());
         }
         let value = pair(Reg(2), target)?;
-        if ty.is_ptr() {
-            if op.is_some() {
-                return Err(unsupported(
-                    "pointer arithmetic on this target",
-                    assign.span,
-                ));
-            }
+        if ty.is_ptr()
+            && let Some(op) = op
+        {
+            self.load_byte(place, value.low);
+            self.load_byte(place.at(1), value.high);
+            self.advance_pointer(op, target, &assign.value, value, Reg(4))?;
+        } else if ty.is_ptr() {
             let source = self.pointer(&assign.value, value.low, true)?;
             let region = self.stored_region(ty);
             self.unify(region, source, assign.span)?;
@@ -319,6 +320,53 @@ impl Generator<'_> {
         }
         self.store_byte(place, value.low, Reg(6));
         self.store_byte(place.at(1), value.high, Reg(6));
+        Ok(())
+    }
+
+    pub fn assign_once(&mut self, assign: &Assign) -> Result<(), Diagnostic> {
+        let ty = self.infer.infer(&assign.target);
+        let size = self.infer.size_of(ty);
+        let (value_type, size) = match ty {
+            Ty::Uint16 => (Type::Uint16, size),
+            _ => (Type::Uint8, 1),
+        };
+        let place = self.locate_place(&assign.target, Reg(1))?;
+        let place = self.reach(place, size);
+        let address = match place.base {
+            Base::Indirect(reg, _) => Some((reg, self.slots.add())),
+            Base::Direct(_) => None,
+        };
+        if let Some((src, slot)) = address {
+            self.code.push(Code::Store {
+                src,
+                slot,
+                scratch: Reg(2),
+            });
+        }
+        self.push_scope();
+        let name = "$value".to_string();
+        let target = Expr::Var {
+            name: name.clone(),
+            span: assign.target.span(),
+        };
+        self.declare(&name, &value_type);
+        let copy = self.locate_place(&target, Reg(4))?;
+        for byte in 0..size {
+            self.load_byte(place.at(byte), Reg(2));
+            self.store_byte(copy.at(byte), Reg(2), Reg(3));
+        }
+        self.assign(&Assign {
+            target,
+            ..assign.clone()
+        })?;
+        if let Some((dst, slot)) = address {
+            self.code.push(Code::Load { dst, slot });
+        }
+        for byte in 0..size {
+            self.load_byte(copy.at(byte), Reg(2));
+            self.store_byte(place.at(byte), Reg(2), Reg(3));
+        }
+        self.pop_scope();
         Ok(())
     }
 
