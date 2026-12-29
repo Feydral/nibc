@@ -1,18 +1,52 @@
-#include <std/mmio.nib>
 #include <std/caps.nib>
 #include <std/std.nib>
 
-void main() {
-    writeNumber(fib(13) as uint8);
+struct Ball {
+    uint8 x,
+    uint8 y,
+    bool moveRight,
+    bool moveUp,
 }
 
-uint16 fib(uint16 n) {
-    uint16 a = 0;
-    uint16 b = 1;
-    for (uint16 i = 0; i < n; i++) {
-        uint16 next = a + b;
-        a = b;
-        b = next;
+Ball Ball::new(uint8 x, uint8 y, bool moveRight, bool moveUp) {
+    return Ball { x: x, y: y, moveRight: moveRight, moveUp: moveUp };
+}
+
+void Ball::update(this) {
+    if (this->x == 0) {
+        this->moveRight = true;
+    } else if (this->x == CAPS_SCREEN_WIDTH - 1) {
+        this->moveRight = false;
     }
-    return a;
+
+    if (this->y == 0) {
+        this->moveUp = false;
+    } else if (this->y == CAPS_SCREEN_HEIGHT - 1) {
+        this->moveUp = true;
+    }
+
+    if (this->moveRight) {
+        this->x++;
+    } else {
+        this->x--;
+    }
+
+    if (this->moveUp) {
+        this->y--;
+    } else {
+        this->y++;
+    }
+}
+
+void Ball::draw(this) {
+    fillScreen(false);
+    drawPixel(this->x, this->y);
+}
+
+void main() {
+    Ball ball = Ball::new(10, 2, true, true);
+    loop {
+        ball.update();
+        ball.draw();
+    }
 }

@@ -1,2 +1,180 @@
 /// Represents a null pointer. Note that 0 is a valid address.
 #define NULL 0
+
+// ================================
+// Screen MMIO
+// ================================
+
+/// X coordinate (lower 6 bits)
+#define MMIO_PIXEL_X 0x00
+
+/// Y coordinate (lower 6 bits)
+#define MMIO_PIXEL_Y 0x01
+
+/// Set pixel
+#define MMIO_SET_PIXEL 0x02
+
+/// Reset pixel
+#define MMIO_RESET_PIXEL 0x03
+
+/// Read pixel
+#define MMIO_READ_PIXEL 0x04
+
+/// Set screen
+#define MMIO_SET_SCREEN 0x05
+
+/// Reset screen
+#define MMIO_RESET_SCREEN 0x06
+
+/// Draws a pixel at the specified coordinates.
+void drawPixel(uint8 x, uint8 y) {
+    uint8* ptr = MMIO_PIXEL_X as uint8*;
+    *ptr = x;
+
+    ptr = MMIO_PIXEL_Y as uint8*;
+    *ptr = y;
+
+    ptr = MMIO_SET_PIXEL as uint8*;
+    *ptr = 1;
+}
+
+/// Clears a pixel at the specified coordinates.
+void clearPixel(uint8 x, uint8 y) {
+    uint8* ptr = MMIO_PIXEL_X as uint8*;
+    *ptr = x;
+
+    ptr = MMIO_PIXEL_Y as uint8*;
+    *ptr = y;
+
+    ptr = MMIO_RESET_PIXEL as uint8*;
+    *ptr = 1;
+}
+
+/// Reads the pixel value at the specified coordinates.
+/// Returns true if the pixel is on, false otherwise.
+bool readPixel(uint8 x, uint8 y) {
+    uint8* ptr = MMIO_PIXEL_X as uint8*;
+    *ptr = x;
+
+    ptr = MMIO_PIXEL_Y as uint8*;
+    *ptr = y;
+
+    ptr = MMIO_READ_PIXEL as uint8*;
+    return *ptr == 1;
+}
+
+/// Sets all pixels on the screen.
+void fillScreen(bool on) {
+    if (on) {
+        uint8* ptr = MMIO_SET_SCREEN as uint8*;
+        *ptr = 1;
+    } else {
+        uint8* ptr = MMIO_RESET_SCREEN as uint8*;
+        *ptr = 1;
+    }
+}
+
+// ================================
+// Number Display MMIO
+// ================================
+
+/// Write a number to the number display
+#define MMIO_WRITE_NUMBER 0x07
+
+/// Writes number to the number display.
+void writeNumber(uint8 number) {
+    uint8* ptr = MMIO_WRITE_NUMBER as uint8*;
+    *ptr = number;
+}
+
+
+// ================================
+// RNG MMIO
+// ================================
+
+/// Read a random 8 bit number
+#define MMIO_RNG 0x08
+
+/// Returns a random 8-bit number.
+uint8 getRandomNumber() {
+    uint8* ptr = MMIO_RNG as uint8*;
+    return *ptr;
+}
+
+
+// ================================
+// Controller MMIO
+// ================================
+
+/// Read controller info
+#define MMIO_CONTROLLER 0x09
+
+/// Reads the current controller state.
+uint8 readController() {
+    uint8* ptr = MMIO_CONTROLLER as uint8*;
+    return *ptr;
+}
+
+/// The keycode of the A key.
+#define MMIO_KEYCODE_A 0b10000000
+
+/// The keycode of the B key.
+#define MMIO_KEYCODE_B 0b01000000
+
+/// The keycode of the C key.
+#define MMIO_KEYCODE_C 0b00100000
+
+/// The keycode of the D key.
+#define MMIO_KEYCODE_D 0b00010000
+
+/// The keycode of the E key.
+#define MMIO_KEYCODE_E 0b00001000
+
+/// The keycode of the F key.
+#define MMIO_KEYCODE_F 0b00000100
+
+/// The keycode of the G key.
+#define MMIO_KEYCODE_G 0b00000010
+
+/// The keycode of the H key.
+#define MMIO_KEYCODE_H 0b00000001
+ 
+/// Returns true if the A key is currently pressed.
+bool isKeyADown() {
+    return (readController() & MMIO_KEYCODE_A) != 0;
+}
+ 
+/// Returns true if the B key is currently pressed.
+bool isKeyBDown() {
+    return (readController() & MMIO_KEYCODE_B) != 0;
+}
+ 
+/// Returns true if the C key is currently pressed.
+bool isKeyCDown() {
+    return (readController() & MMIO_KEYCODE_C) != 0;
+}
+ 
+/// Returns true if the D key is currently pressed.
+bool isKeyDDown() {
+    return (readController() & MMIO_KEYCODE_D) != 0;
+}
+ 
+/// Returns true if the E key is currently pressed.
+bool isKeyEDown() {
+    return (readController() & MMIO_KEYCODE_E) != 0;
+}
+ 
+/// Returns true if the F key is currently pressed.
+bool isKeyFDown() {
+    return (readController() & MMIO_KEYCODE_F) != 0;
+}
+ 
+/// Returns true if the G key is currently pressed.
+bool isKeyGDown() {
+    return (readController() & MMIO_KEYCODE_G) != 0;
+}
+ 
+/// Returns true if the H key is currently pressed.
+bool isKeyHDown() {
+    return (readController() & MMIO_KEYCODE_H) != 0;
+}
