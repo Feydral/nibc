@@ -1,0 +1,2 @@
+/// Represents a null pointer. Note that 0 is a valid address.
+#define NULL 0

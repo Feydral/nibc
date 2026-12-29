@@ -1,32 +1,18 @@
-#include <../std/mmio.nib>
-#include <../std/caps.nib>
-
-struct Person {
-    uint8 age,
-    uint16 id,
-}
+#include <std/mmio.nib>
+#include <std/caps.nib>
+#include <std/std.nib>
 
 void main() {
-    uint8[10] data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-
-    Person person = Person { age: 23, id: 0 };
-
-    uint16 sum = sum(data);
-    writeNumber(sum as uint8);
-
-    for (uint8 x = 0; x < CAPS_SCREEN_WIDTH; x++) {
-        for (uint8 y = 0; y < CAPS_SCREEN_HEIGHT; y++) {
-            drawPixel(x, y);
-        }
-    }
+    writeNumber(fib(13) as uint8);
 }
 
-uint16 sum(uint8[10] array) {
-    uint16 result = 0;
-
-    for (uint8 i = 0; i < 10; i++) {
-        result += array[i] as uint16;
+uint16 fib(uint16 n) {
+    uint16 a = 0;
+    uint16 b = 1;
+    for (uint16 i = 0; i < n; i++) {
+        uint16 next = a + b;
+        a = b;
+        b = next;
     }
-
-    return result;
+    return a;
 }
