@@ -122,6 +122,9 @@ pub fn next(reg: Reg, expr: &Expr) -> Result<Reg, Diagnostic> {
 
 impl Generator<'_> {
     pub fn expr(&mut self, expr: &Expr, dst: Reg) -> Result<(), Diagnostic> {
+        if self.is_out_of_registers(expr, dst) {
+            return self.relocate(dst, 1, |generator, reg| generator.expr(expr, reg));
+        }
         if let Some(imm) = constant(expr) {
             self.emit(Instruction::Ldi { dst, imm });
             return Ok(());

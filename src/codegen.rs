@@ -10,6 +10,7 @@ mod memory;
 mod places;
 mod pointers;
 mod regions;
+mod registers;
 mod runtime;
 mod words;
 

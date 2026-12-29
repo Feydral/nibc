@@ -67,6 +67,17 @@ impl Generator<'_> {
         dst: Reg,
         with_high: bool,
     ) -> Result<Region, Diagnostic> {
+        if self.is_out_of_registers(expr, dst) {
+            let bytes = if with_high {
+                next(dst, expr)?;
+                2
+            } else {
+                1
+            };
+            return self.relocate(dst, bytes, |generator, reg| {
+                generator.pointer(expr, reg, with_high)
+            });
+        }
         match expr {
             Expr::Int { value: 0, .. } => {
                 self.load_address(0, dst, with_high, expr)?;

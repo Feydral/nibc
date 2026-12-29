@@ -70,6 +70,9 @@ impl Generator<'_> {
 
     pub fn word(&mut self, expr: &Expr, reg: Reg) -> Result<(), Diagnostic> {
         let dst = pair(reg, expr)?;
+        if self.is_out_of_registers(expr, reg) {
+            return self.relocate(reg, 2, |generator, reg| generator.word(expr, reg));
+        }
         if let Some(value) = self.word_literal(expr) {
             self.load_word(value, dst);
             return Ok(());
